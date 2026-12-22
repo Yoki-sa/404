@@ -15,7 +15,7 @@
 
 local REPO = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
 local DIR = "404/ui-1"           -- in the executor's workspace; raise the number whenever a file in assets/ changes
-local SIZE = 0.94                -- how much of the screen the window takes
+local SIZE = 0.8                 -- how much of the screen the window takes
 local KEY = Enum.KeyCode.RightShift
 
 local CoreGui, UIS, RunService = game:GetService("CoreGui"), game:GetService("UserInputService"), game:GetService("RunService")
