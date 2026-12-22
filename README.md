@@ -10,7 +10,19 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 ## Games
 
-None yet.
+None yet. `("demo")` shows the window on its own, with sample tabs that do nothing.
+
+## The window
+
+Every script uses the same window, `ui.lua`. Drag it by the top, **Right Shift** closes and opens it, the X unloads the script.
+
+```lua
+local UI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/main/ui.lua"))()
+```
+
+How to fill it is written at the top of `ui.lua`; `games/demo.lua` is an example. Its pictures and fonts are in `assets/`, made by `tools/bake.py`. After changing them, raise the number in `DIR` in `ui.lua`, or people keep the old ones.
+
+The font is a cut-down [Geist](https://github.com/vercel/geist-font), under the SIL Open Font License (`assets/OFL.txt`).
 
 ## Adding a game
 
