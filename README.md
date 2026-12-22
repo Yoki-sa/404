@@ -10,7 +10,9 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 ## Games
 
-None yet. `("demo")` shows the window on its own, with sample tabs that do nothing.
+- **Tap Simulator REBORN** (`tap`): taps, rebirths, hatches, unlocks islands and worlds, skill tree and upgrades, pets, quests, chests, stars, codes, machines, fishing, digging, the other minigames and events.
+
+`("demo")` shows the window on its own, with sample tabs that do nothing.
 
 ## The window
 

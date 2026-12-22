@@ -800,10 +800,18 @@ function UI.new(def)
 
 		-- heights in design px; if a tab has too much on it the gaps shrink
 		local toggles, fields, sliders, picks = s.toggles or {}, s.fields or {}, s.sliders or {}, s.picks or {}
-		local nl, nr, np = #toggles + #fields, #sliders, math.ceil(#picks / 2)
-		local left, right = #toggles * 28 + #fields * 59.8, nr * 57.6
+		local np, stay = math.ceil(#picks / 2), #toggles              -- stay: how many toggles are in the left column
+		local function columns(g)
+			local more = #toggles - stay
+			return stay * 28 + #fields * 59.8 + max(0, stay + #fields - 1) * 32 * g, more * 28 + #sliders * 57.6 + max(0, more + #sliders - 1) * 32 * g
+		end
+		while #toggles > 6 do                                           -- a long list goes on in the right column, above the sliders
+			local was = max(columns(1))
+			stay -= 1
+			if max(columns(1)) >= was then stay += 1 break end
+		end
 		local function height(g)
-			local body = max(left + max(0, nl - 1) * 32 * g, right + max(0, nr - 1) * 32 * g)
+			local body = max(columns(g))
 			return body, body + np * 58.2 + (np - (body == 0 and 1 or 0)) * 48 * g + 54.4 * g + 19.5
 		end
 		local g = 1
@@ -812,16 +820,18 @@ function UI.new(def)
 		local x0, w = (W - 57 * P) / 2, 25 * P
 		local x1, top = x0 + 32 * P, 7.5 * P + (H - 9 * P - total * k) / 2
 
-		local y = top
+		local y, y2 = top, top
 		for i, x in toggles do
+			local x0, y = i > stay and x1 or x0, i > stay and y2 or y + (i - 1) * (28 + 32 * g) * k
 			label(x[1], x0, y + 4.25 * k, WHITE)
 			local cv = dots(x0 + w - 11 * C, y + 14 * k - 2.5 * C, 11, 5, drawSwitch, v.t[i] and 1 or 0)
 			local b = hit(panelL, 3)
 			place(b, x0 + w - 11 * C, y + 14 * k - 2.5 * C, 11 * C, 5 * C)
 			syncs[#syncs + 1] = function() ease(cv, state[name].t[i] and 1 or 0) end
 			press(b, function() win:set(name, x[1], not state[name].t[i]) end)
-			y += (28 + 32 * g) * k
+			if i > stay then y2 += (28 + 32 * g) * k end
 		end
+		y += stay * (28 + 32 * g) * k
 		for i, x in fields do
 			label(x[1], x0, y, DIM)
 			local ty, by = y + (31.5 + 2.4) * k, y + 59.8 * k - 1
@@ -843,7 +853,7 @@ function UI.new(def)
 			y += (59.8 + 32 * g) * k
 		end
 
-		y = top
+		y = y2
 		for i, x in sliders do
 			local lo, hi, step = x[2], x[3], x.step or 1
 			label(x[1], x1, y + 4.25 * k, WHITE)
