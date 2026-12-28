@@ -1,0 +1,377 @@
+local ClassesToHook = {
+	RemoteEvent = "OnClientEvent",
+	RemoteFunction = "OnClientInvoke",
+	UnreliableRemoteEvent = "OnClientEvent",
+	BindableEvent = "Event",
+	BindableFunction = "OnInvoke",
+}
+
+type InstancesToHook = RemoteEvent | UnreliableRemoteEvent | RemoteFunction | BindableEvent | BindableFunction
+type MethodsToHook = "OnClientEvent" | "OnClientInvoke" | "Event" | "OnInvoke"
+
+local LogConnectionFunctions = {}
+local SignalMapping = setmetatable({}, { __mode = "kv" })
+wax.shared.IncomingLogConnectionFunctions = LogConnectionFunctions
+
+local function CreateLookupTable(table)
+	local LookupTable = {}
+	for _, Method in next, table do
+		LookupTable[Method] = true
+	end
+	return LookupTable
+end
+
+
+local function GetLog(Instance: InstancesToHook, Method: MethodsToHook, Function: (...any) -> ...any)
+	if wax.shared.ShouldIgnore(Instance, getcallingscript()) or LogConnectionFunctions[Function] then
+		return nil
+	end
+
+	local Log = wax.shared.Logs.Incoming[Instance]
+	if not Log then
+		Log = wax.shared.NewLog(Instance, "Incoming", Method, getcallingscript())
+	end
+
+	return Log
+end
+
+--[[
+	Individually logs an incoming remote call.
+
+	@param Instance The instance that was called.
+	@param Method The method that was called (e.g., "OnClientEvent").
+	@param Function The function that was called, if applicable.
+	@param Info The information about the call, including arguments and origin. Can be nil.
+	@param ... The arguments passed from the server to the client.
+	@return boolean, Log? Returns true if the call was blocked, plus the log when one was used.
+]]
+local function LogRemote(
+	Instance: InstancesToHook,
+	Method: MethodsToHook,
+	Function: (...any) -> ...any,
+	Info: {
+		Arguments: { [number]: any, n: number },
+		Origin: Instance,
+		Function: (...any) -> ...any,
+		Line: number,
+		IsExecutor: boolean,
+		Blocked: boolean?,
+	}
+)
+	local Log = GetLog(Instance, Method, Function)
+	if not Log then
+		return false, nil
+	end
+
+	if Log.Blocked then
+		if wax.shared.SaveManager:GetState("LogBlockedRemotes", false) then
+			Info.Blocked = true
+			Log:Call(Info)
+		end
+
+		return true, Log
+	elseif not Log.Ignored then
+		Log:Call(Info)
+		return false, Log
+	end
+
+	return false, Log
+end
+
+--[[
+	Creates a function that can be used to pass to `Connect` which will log all the incoming calls. It will additonally add the function to a ignore list (`LogConnectionFunctions`) to prevent unneccessary logging.
+	
+	@param Instance The instance to log.
+	@param Method The method to log (e.g., "OnClientEvent").
+	@return function Returns a function that logs all calls to the given instance and method.
+]]
+local function CreateConnectionFunction(Instance: InstancesToHook, Method: MethodsToHook)
+	local ConnectionFunction = function(...)
+		if wax.shared.Settings.IgnoredRemotesDropdown.Value[Instance.ClassName] == true then
+			return
+		end
+
+		local HasLoggedRegular = false
+		for _, Connection in getconnections((Instance :: any)[Method]) do
+			if Connection.ForeignState then
+				continue
+			end
+
+			local Function = typeof(Connection.Function) == "function" and Connection.Function or nil
+			local Thread = Connection.Thread
+
+			local Origin = nil
+
+			if Thread and getscriptfromthread then
+				Origin = getscriptfromthread(Thread)
+			end
+
+			if not Origin and Function then
+				-- ts is unreliable because people could js set the script global to nil
+				-- if only debug.getinfo(Function).source or debug.info(Function, "s") returned an Instance...
+
+				local Script = rawget(getfenv(Function), "script")
+				if typeof(Script) == "Instance" then
+					Origin = Script
+				end
+			end
+
+			if not HasLoggedRegular and not LogConnectionFunctions[Function] then
+				HasLoggedRegular = true
+			end
+
+			LogRemote(Instance, Method, Function, {
+				Arguments = table.pack(...),
+				Origin = Origin,
+				Function = Function,
+				Line = nil,
+				IsExecutor = Function and isexecutorclosure(Function) or false,
+			})
+		end
+
+		if not HasLoggedRegular then
+			LogRemote(Instance, Method, nil, {
+				Arguments = table.pack(...),
+				Origin = nil,
+				Function = nil,
+				Line = nil,
+				IsExecutor = false,
+			})
+		end
+	end
+
+	LogConnectionFunctions[ConnectionFunction] = true
+	return ConnectionFunction
+end
+
+--[[
+	Creates a function that can be used to pass to callbacks (.OnInvoke & .OnClientInvoke) which will log all the incoming calls.
+	
+	@param Instance The instance to log.
+	@param Method The method to log (e.g., "OnClientEvent").
+	@param Callback The game's callback, for the log.
+	@param Call What to run: the callback itself, or the original behind a hook on it.
+	@return function Returns a function that logs all function calls to the given instance and method.
+]]
+local function CreateCallbackDetour(Instance: InstancesToHook, Method: MethodsToHook, Callback: (...any) -> ...any, Call: (...any) -> ...any)
+	local FromExecutor = typeof(Callback) == "function" and isexecutorclosure(Callback)
+	local Detour = function(...)
+		if wax.shared.Unloaded then
+			return Call(...)
+		end
+
+		local Origin = nil
+
+		-- May not exist in all executors
+		if getscriptfromthread then
+			Origin = getscriptfromthread(coroutine.running())
+		end
+
+		-- Unreliable method to get script.
+		if not Origin and typeof(Callback) == "function" then
+			local Script = rawget(getfenv(Callback), "script")
+			if typeof(Script) == "Instance" then
+				Origin = Script
+			end
+		end
+
+		local IsExecutor = FromExecutor or checkcaller()
+
+		local OriginalInvokeArgs = table.pack(...)
+		local Log = GetLog(Instance, Method, Callback)
+
+		if Log and Log.Blocked then
+			if wax.shared.SaveManager:GetState("LogBlockedRemotes", false) then
+				Log:Call({
+					Arguments = OriginalInvokeArgs,
+					Origin = Origin,
+					Function = Callback,
+					Line = nil,
+					IsExecutor = IsExecutor,
+					Blocked = true,
+				})
+			end
+
+			return
+		end
+
+		local Result = table.pack(Call(table.unpack(OriginalInvokeArgs, 1, OriginalInvokeArgs.n)))
+
+		if Log and not Log.Ignored then
+			Log:Call({
+				Arguments = Result,
+				Origin = Origin,
+				Function = Callback,
+				Line = nil,
+				IsExecutor = IsExecutor,
+				OriginalInvokeArgs = OriginalInvokeArgs,
+				IsCallbackReturn = true,
+			})
+		end
+
+		return table.unpack(Result, 1, Result.n)
+	end
+
+	if wax.shared.ExecutorSupport["setstackhidden"].IsWorking then
+		setstackhidden(Detour, true)
+	end
+
+	return Detour
+end
+
+--[[
+	Logs a callback the game has already set. The callback itself is hooked instead of being swapped for one of ours, so it
+	keeps running on the game's own thread, with the game's identity.
+]]
+local function HookCallback(Instance: InstancesToHook, Method: MethodsToHook, Callback: any)
+	local IsFunction = typeof(Callback) == "function"
+	local Target = if IsFunction then Callback else wax.shared.getrawmetatable(Callback)["__call"]
+
+	-- one function behind several remotes can only be told apart by the first of them
+	if not wax.shared.ExecutorSupport["hookfunction"].IsWorking or wax.shared.Hooks[Target] then
+		return
+	end
+
+	local Original
+	local Detour = CreateCallbackDetour(Instance, Method, Callback, function(...)
+		if IsFunction then
+			return Original(...)
+		end
+		return Original(Callback, ...)
+	end)
+
+	Original = wax.shared.Hooking.HookFunction(Target, if IsFunction then Detour else function(self, ...)
+		if not rawequal(self, Callback) then
+			return Original(self, ...)
+		end
+		return Detour(...)
+	end)
+	wax.shared.Hooks[Target] = Original
+end
+
+--[[
+	Handles setting up logging for the appropriate instances.
+
+	@param Instance The instance to handle.
+]]
+local function HandleInstance(Instance: any)
+	if
+		not ClassesToHook[Instance.ClassName]
+		or Instance == wax.shared.Communicator
+		or Instance == wax.shared.ActorCommunicator
+	then
+		return
+	end
+
+	local Method = ClassesToHook[Instance.ClassName]
+
+	if Instance.ClassName == "RemoteEvent" or Instance.ClassName == "UnreliableRemoteEvent" then
+		wax.shared.Connect(Instance.OnClientEvent:Connect(CreateConnectionFunction(Instance, Method)))
+
+		SignalMapping[Instance.OnClientEvent] = Instance
+	elseif Instance.ClassName == "BindableEvent" then
+		wax.shared.Connect(Instance.Event:Connect(CreateConnectionFunction(Instance, Method)))
+
+		SignalMapping[Instance.Event] = Instance
+	elseif Instance.ClassName == "RemoteFunction" or Instance.ClassName == "BindableFunction" then
+		local Success, Callback = pcall(getcallbackvalue, Instance, Method)
+		local IsCallable = (
+			typeof(Callback) == "function"
+			or wax.shared.getrawmetatable(Callback) ~= nil and typeof(wax.shared.getrawmetatable(Callback)["__call"]) == "function"
+			or false
+		)
+
+		if not Success or not IsCallable then
+			return
+		end
+
+		-- one that can't be hooked must not keep the rest from being logged
+		pcall(HookCallback, Instance, Method, Callback)
+	end
+end
+
+wax.shared.Connect(game.DescendantAdded:Connect(HandleInstance))
+
+local CategoryToSearch = { game:QueryDescendants("RemoteEvent, RemoteFunction, UnreliableRemoteEvent, BindableEvent, BindableFunction") }
+if wax.shared.ExecutorSupport["getnilinstances"].IsWorking then
+	table.insert(CategoryToSearch, getnilinstances())
+end
+
+for _, Category in CategoryToSearch do
+	for _, Instance in next, Category do
+		pcall(HandleInstance, Instance)
+	end
+end
+
+wax.shared.NewIndexHook = wax.shared.Hooking.HookMetaMethod(game, "__newindex", function(...)
+	local self, key, value = ...
+
+	-- every property any script sets comes through here, so the cheap check goes first
+	if key ~= "OnClientInvoke" and key ~= "OnInvoke" then
+		return wax.shared.NewIndexHook(...)
+	end
+
+	if typeof(self) ~= "Instance" or not ClassesToHook[self.ClassName] then
+		return wax.shared.NewIndexHook(...)
+	end
+
+	if self.ClassName == "RemoteFunction" or self.ClassName == "BindableFunction" then
+		local Method = ClassesToHook[self.ClassName]
+
+		local IsCallable = (
+			typeof(value) == "function"
+			or wax.shared.getrawmetatable(value) ~= nil and typeof(wax.shared.getrawmetatable(value)["__call"]) == "function"
+			or false
+		)
+
+		if key == Method and IsCallable then
+			return wax.shared.NewIndexHook(self, key, CreateCallbackDetour(self :: InstancesToHook, Method, value, value))
+		end
+	end
+
+	return wax.shared.NewIndexHook(...)
+end)
+
+local ConnectionKeys = CreateLookupTable({
+	"Connect",
+	"ConnectParallel",
+	"connect",
+	"connectParallel",
+	"Once",
+})
+
+local SignalMetatable = wax.shared.getrawmetatable(Instance.new("Part").Touched)
+wax.shared.Hooks[SignalMetatable.__index] = wax.shared.Hooking.HookFunction(SignalMetatable.__index, function(...)
+	local self, key = ...
+
+	if not wax.shared.Unloaded and ConnectionKeys[key] then
+		local Instance = SignalMapping[self]
+		local Connect = wax.shared.Hooks[SignalMetatable.__index](...)
+
+		if not Instance then
+			return Connect
+		end
+
+		local Method = ClassesToHook[Instance.ClassName]
+		return wax.shared.newcclosure(function(...)
+			local _self, callback = ...
+
+			local Result = table.pack(Connect(...))
+			local Log = wax.shared.Logs.Incoming[Instance]
+
+			if Log and Log.Blocked then
+				for _, Connection in getconnections(Instance[Method]) do
+					if not Connection.ForeignState and Connection.Function ~= callback then
+						continue
+					end
+
+					Connection:Disable()
+				end
+			end
+
+			return table.unpack(Result, 1, Result.n)
+		end, debug.info(Connect, "n"))
+	end
+
+	return wax.shared.Hooks[SignalMetatable.__index](...)
+end)

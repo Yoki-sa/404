@@ -10,6 +10,10 @@
 --   } }, onUnload = function() end })
 --   win:get("Farm", "Speed")   win:set("Farm", "Speed", 80)   win:toggle()   win:unload()   win.alive
 --
+-- A tab can also be drawn by the script: { name = "Log", page = function(draw) end }, see "pages" below. A script with
+-- a slot ({ slot = "Cobalt" }) gets a window next to the others instead of taking the last one's place; Right Shift then
+-- goes through the windows one by one.
+--
 -- Right Shift opens and closes it, the strip along the top drags it, the X unloads the script.
 -- Lengths are in the design's rem; one rem is 16 px at 1440x810 and P px on this screen.
 
@@ -127,10 +131,15 @@ end
 local UI = {}
 
 function UI.new(def)
-	if env.Window404 then pcall(env.Window404.unload, env.Window404, true) end
+	local slot = "Window404" .. (def.slot or "")
+	if env[slot] then pcall(env[slot].unload, env[slot], true) end
 	local A = files()
-	local win = { alive = true }
-	env.Window404 = win
+	local win = { alive = true, open = true }
+	env[slot] = win
+	local all = env.Windows404 or {}
+	env.Windows404 = all
+	for _, w in all do w:toggle(false) end                         -- one open at a time
+	all[#all + 1] = win
 
 	local conns, open, at, mode = {}, true, "Home", "gate"        -- mode: gate, home or section
 	local function on(signal, f) local c = signal:Connect(f); conns[#conns + 1] = c; return c end
@@ -164,12 +173,12 @@ function UI.new(def)
 	end
 	local shield = hit(box, 1)                                    -- keeps clicks out of the game, and frees a locked mouse
 	shield.Size, shield.Modal = UDim2.fromScale(1, 1), true
-	local fogL, gateL, panelL, topL, dotL = layer(2), layer(4), layer(5), layer(6), layer(7)
+	local fogL, gateL, panelL, topL, dotL, overL = layer(2), layer(4), layer(5), layer(6), layer(7), layer(8)
 	local grab = hit(box, 3)
 	hits = {}
 
 	-- screen: k is the design's scale, W x H the window in px, C one dot of the grid
-	local k, P, W, H, C, full, pos, px, py = 1, 16, 1440, 810, 4, false, nil, 0, 0
+	local k, P, W, H, C, full, part, pos, px, py = 1, 16, 1440, 810, 4, false, SIZE, nil, 0, 0
 	local function viewport() return workspace.CurrentCamera.ViewportSize end
 	local function mouse() local m = UIS:GetMouseLocation() return m.X - px, m.Y - py end
 
@@ -259,7 +268,7 @@ function UI.new(def)
 			return all
 		end
 		function cv.fade(t) for _, d in cv.dots do d.ImageTransparency = t end end
-		function cv.free() for _, d in cv.dots do dropDot(d) end cv.dots = {} end
+		function cv.free() for _, d in cv.dots do if cv.nested then d.Parent = dotL end dropDot(d) end cv.dots = {} end
 		return cv
 	end
 	-- moves a control's value to its new place the way the design does
@@ -459,14 +468,18 @@ function UI.new(def)
 	local function ink(parts)                                         -- the page as weighted points
 		local SX, SY, SW, m = {}, {}, {}, 0
 		local function add(x, y, w) m += 1; SX[m], SY[m], SW[m] = x, y, w end
+		local letters = 0
+		for _, p in parts do if p.t then letters += min(#p.t, 200) end end
+		local thin = max(1, math.ceil(letters / 450))                 -- a page full of text gets by with fewer points a letter
 		for _, p in parts do
 			if p.t then
-				local x, y, lum = p.x, round(p.y + 15.075 * k), (p.lum or 1) * k * k
+				local x, y, lum = p.x, round(p.y + 15.075 * k), (p.lum or 1) * k * k * thin
 				local adv = p.num and A.nadv or A.adv
 				for _, c in utf8.codes(p.t) do
+					if p.max and x > p.max then break end
 					local g = A.points("glyphs", c)
-					for i = 1, #g, 3 do add(x + g[i] * k, y + g[i + 1] * k, g[i + 2] * lum) end
-					x += (adv[c] or 0.6) * 15 * k
+					for i = 1, #g, 3 * thin do add(x + g[i] * k, y + g[i + 1] * k, g[i + 2] * lum) end
+					x += p.mono or (adv[c] or 0.6) * 15 * k
 				end
 			elseif p.big then
 				local s, x, y = p.big / 96, p.x, p.y + A.asc * p.big
@@ -484,7 +497,7 @@ function UI.new(def)
 			elseif p.cv then
 				local cv = p.cv
 				for i = 1, cv.cols * cv.rows do
-					if cv.val[i] > 0 then add(cv.x + ((i - 1) % cv.cols + 0.5) * C, cv.y + (floor((i - 1) / cv.cols) + 0.5) * C, cv.val[i] / 255 * 3.14 * max(1, round(C * 0.24)) ^ 2) end
+					if cv.val[i] > 0 then add((p.ox or 0) + cv.x + ((i - 1) % cv.cols + 0.5) * C, (p.oy or 0) + cv.y + (floor((i - 1) / cv.cols) + 0.5) * C, cv.val[i] / 255 * 3.14 * max(1, round(C * 0.24)) ^ 2) end
 				end
 			end
 		end
@@ -548,7 +561,7 @@ function UI.new(def)
 		run.sx, run.sy, run.sw, run.m = ink(parts)
 		for _, p in parts do
 			p.on = false; p.show(false)
-			if p.cv then p.cv.seen, p.cv.late = nil, function(cx) return lateness(cx, p.my) end end
+			if p.cv then p.cv.seen, p.cv.late = nil, function(cx) return lateness(cx + (p.ox or 0), p.my) end end
 			p.from = delay + dur * 7 / 8
 			p.due = p.from + lateness(clamp(x, p.mx - p.w / 2, p.mx + p.w / 2), clamp(y, p.my - (p.h or 0) / 2, p.my + (p.h or 0) / 2))      -- as soon as its first bit is finished
 		end
@@ -743,7 +756,10 @@ function UI.new(def)
 		return s .. (x[5] or "")
 	end
 
+	local D = {}                                                      -- what a page draws with, see below
 	local function clear()
+		if D.leave then call(D.leave) end
+		D.step, D.leave, panel.root, panel.over = nil, nil, nil, nil
 		for _, cv in panel.free do anims[cv] = nil; cv.free() end
 		for key in anims do if typeof(key) == "Instance" and key:IsDescendantOf(panelL) then anims[key] = nil end end
 		for _, o in panelL:GetChildren() do if o:IsA("ImageLabel") == false then o:Destroy() end end
@@ -762,9 +778,130 @@ function UI.new(def)
 		return (y == 1 or y == 2) and 0.14 or 0
 	end
 
+	-- Pages: `page(draw)` fills draw.root (the size of the window) with the functions below; positions are px from the parent's
+	-- corner, draw.k px make one design px. What's drawn while page() runs appears with the reveal. draw.step(dt) then runs every
+	-- frame, draw.leave() before the page goes. draw.over is a layer above everything, for menus and the like.
+	local where = setmetatable({}, { __mode = "k" })                  -- a page's frames: where they are in the window
+	local MONO = Font.fromEnum(Enum.Font.RobotoMono)
+	D.WHITE, D.DIM, D.HINT, D.BASE, D.grey, D.over, D.sans, D.numbers, D.mono = WHITE, DIM, HINT, BASE, grey, overL, A.sans, A.num, MONO
+	D.fade, D.anim, D.mouse, D.glide = fadeColor, anim, mouse, GLIDE
+	local function plain(s) return utf8.len(s) and s or (string.gsub(s, "[\128-\255]", "?")) end
+	function D.measure(s, num) return measure(plain(s), num) end
+	local function track(parent, p, x, y, w, h)
+		local o = where[parent]
+		if not (o and panel.building) then return end
+		x += o.x; y += o.y
+		local c = o.clip
+		if c and (x < c[1] - 1 or y < c[2] - 1 or x > c[3] or y + h > c[4] + 1) then p.t, p.r, p.cv = nil, nil, nil end      -- cut off: only shown when it's time
+		p.x, p.y, p.w, p.h, p.mx, p.my = x, y, w, h, x + w / 2, y + h / 2
+		p.max = c and min(c[3], x + w) or x + w
+		panel.parts[#panel.parts + 1] = p
+	end
+	local function framed(o, parent, x, y, clip)
+		local up = where[parent]
+		if up then where[o] = { x = up.x + round(x), y = up.y + round(y), clip = clip or up.clip } end
+		return o
+	end
+	function D.frame(parent, x, y, w, h, color)
+		local o = new("Frame", { BackgroundTransparency = color and 0 or 1, BackgroundColor3 = color or grey(0) }, parent)
+		place(o, x, y, w, h)
+		if color then track(parent, { show = function(v) o.Visible = v end }, x, y, w, h) end
+		return framed(o, parent, x, y)
+	end
+	function D.scroll(parent, x, y, w, h, height, from, width)         -- from: how far it's scrolled already
+		local o = new("ScrollingFrame", { BackgroundTransparency = 1, ScrollBarThickness = max(2, round(2 * k)), ScrollBarImageColor3 = BASE, ElasticBehavior = Enum.ElasticBehavior.Never,
+			ScrollingDirection = width and Enum.ScrollingDirection.XY or Enum.ScrollingDirection.Y, CanvasSize = UDim2.fromOffset(round(width or 0), round(height)) }, parent)
+		place(o, x, y, w, h)
+		from = clamp(round(from or 0), 0, max(0, round(height) - round(h)))
+		o.CanvasPosition = Vector2.new(0, from)
+		local up = where[parent]
+		return framed(o, parent, x, y - from, up and { up.x + x, up.y + y, up.x + x + w, up.y + y + h })
+	end
+	-- o: num (figures of equal width), mono (code), rich (the same words with tags), right (x is the right edge), w (cut off there)
+	function D.text(parent, s, x, y, color, o)
+		o, s = o or {}, plain(s)
+		local w = o.mono and utf8.len(s) * D.cw or measure(s, o.num)
+		local l = text(parent, "", x, y, color, o.num)
+		if o.rich then l.RichText = true end
+		l.Text = o.rich or s
+		local wide = o.w and floor(o.w) or floor(w) + 4
+		if o.w then w = min(w, o.w); if not o.free then l.TextTruncate = Enum.TextTruncate.AtEnd end end
+		if o.mono then l.FontFace, l.TextSize = MONO, D.ms; l.Position = UDim2.fromOffset(round(x), round(y)) end
+		l.Size = UDim2.fromOffset(wide, o.mono and round(19.5 * k) or l.Size.Y.Offset)
+		if o.right then l.TextXAlignment = Enum.TextXAlignment.Right; l.Position = UDim2.fromOffset(round(x) - wide, l.Position.Y.Offset); x -= w end
+		track(parent, { t = s, num = o.num, mono = o.mono and D.cw, lum = color.R, show = function(v) l.Visible = v end }, x, y, w, 19.5 * k)
+		return l, w
+	end
+	function D.rule(parent, x, y, w, color)
+		local o = rule(parent, x, y, w, color)
+		track(parent, { r = true, lum = color.R, show = function(v) o.Visible = v end }, x, y, w, 1)
+		return o
+	end
+	function D.hit(parent, x, y, w, h, click, right)
+		local b = new("TextButton", { Text = "", BackgroundTransparency = 1, AutoButtonColor = false, ZIndex = 3 }, parent)
+		place(b, x, y, w, h)
+		b.MouseEnter:Connect(function() panel.over = b end)
+		b.MouseLeave:Connect(function() if panel.over == b then panel.over = nil end end)
+		local function wire(signal, f)
+			if f then signal:Connect(function() if panel.ready or not b:IsDescendantOf(panelL) then fog.ripple(mouse()); f(b) end end) end
+		end
+		wire(b.MouseButton1Click, click); wire(b.MouseButton2Click, right)
+		return b
+	end
+	function D.link(parent, s, x, y, color, click, right)               -- words with a line under them; right: x is the right edge
+		local w = D.measure(s)
+		if right then x -= w end
+		local l = D.text(parent, s, x, y, color)
+		local u = D.rule(parent, x, round(y + 15.075 * k) + 3 * k, w, color)
+		local b = D.hit(parent, x, y, w, 21 * k, click)
+		link(b, u)
+		return w, l, b, u
+	end
+	function D.switch(parent, x, y, v, click)                           -- x is its right edge, y the top of its line of text
+		local lx, ly = round(x - 11 * C), round(y + 9.75 * k - 2.5 * C)
+		local cv = canvas(parent, lx, ly, 11, 5, drawSwitch)
+		cv.nested, cv.v, cv.to = true, v and 1 or 0, v and 1 or 0
+		local o = where[parent]
+		if o then
+			cv.off = panel.building
+			track(parent, { cv = cv, ox = o.x, oy = o.y, show = cv.show }, lx, ly, 11 * C, 5 * C)
+			panel.free[#panel.free + 1] = cv
+		end
+		cv.draw()
+		return { set = function(on) if cv.to ~= (on and 1 or 0) then ease(cv, on and 1 or 0) end end, hit = D.hit(parent, lx, ly, 11 * C, 5 * C, click) }
+	end
+	function D.field(parent, x, y, w, s, hint, done, change)            -- done(text) when it's left, change(text) with every letter
+		local tb = new("TextBox", { Text = plain(s), PlaceholderText = hint or "", PlaceholderColor3 = HINT, FontFace = A.sans, TextSize = 15 * k, TextColor3 = WHITE, BackgroundTransparency = 1, ClearTextOnFocus = false,
+			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, ClipsDescendants = true, Position = UDim2.fromOffset(round(x), lineY(y)), Size = UDim2.fromOffset(round(w), round(22 * k)), ZIndex = 3 }, parent)
+		local shown = s == "" and hint or s
+		track(parent, { t = plain(shown or ""), lum = s == "" and HINT.R or 1, show = function(v) tb.Visible = v end }, x, y, w, 19.5 * k)
+		panel.boxes[#panel.boxes + 1] = tb
+		local by = y + 25.9 * k - 1
+		D.rule(parent, x, by, w, BASE)
+		local u = rule(parent, x, by, 0, WHITE)
+		u.ZIndex = 2
+		local function grow(to)
+			local from = u.Size.X.Offset
+			anim(u, 0.5, GLIDE, function(e) u.Size = UDim2.fromOffset(round(from + (to - from) * e), 1) end)
+		end
+		tb.Focused:Connect(function() grow(w) end)
+		tb.FocusLost:Connect(function(enter) if u.Parent then grow(0) end if done then done(tb.Text, enter) end end)
+		if change then tb:GetPropertyChangedSignal("Text"):Connect(function() change(tb.Text) end) end
+		return tb
+	end
+	local function buildPage(s)
+		panel.root = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, panelL)
+		D.root, panel.building = panel.root, true
+		where[panel.root] = { x = 0, y = 0 }
+		local ok, e = pcall(s.page, D)
+		panel.building = false
+		if not ok then warn("[404] " .. tostring(e)) end
+	end
+
 	function build(name)
 		clear()
 		local s, v = byName[name], state[name]
+		if s.page then return buildPage(s) end
 		local parts, syncs = panel.parts, panel.syncs
 		local function press(b, f)                                       -- a button on the page: does its thing and sends a ring through the fog
 			b.MouseButton1Click:Connect(function()
@@ -957,12 +1094,21 @@ function UI.new(def)
 	end
 	local function fadePanel()
 		panel.ready, panel.drag = false, nil
-		for _, o in panelL:GetChildren() do if o:IsA("TextBox") and o:IsFocused() then o:ReleaseFocus() end end
-		local parts = panel.parts
+		local typing = UIS:GetFocusedTextBox()
+		if typing and typing:IsDescendantOf(panelL) then typing:ReleaseFocus() end
+		local parts, group = panel.parts, nil
 		local from = panel.faded or 0
+		if panel.root then
+			group = panel.root.Parent
+			if group == panelL then
+				group = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, panelL)
+				panel.root.Parent = group
+			end
+		end
 		anim("panel", 0.22, EASE, function(v)
 			v = from + (1 - from) * v
 			panel.faded = v
+			if group then group.GroupTransparency = v return end
 			for _, p in parts do
 				if p.cv then p.cv.fade(v) elseif p.t then p.o.TextTransparency = v else p.o.BackgroundTransparency = v end
 			end
@@ -989,6 +1135,29 @@ function UI.new(def)
 			anims.panel = nil
 			build(name)
 			play(panel.parts, x, y, false, 0.55, was == "Home" and 0.35 or 0, 0.95, function() panel.ready = true end)
+		end)
+	end
+
+	function win:go(name) if byName[name] or name == "Home" then go(name) end end
+	function win:at() return mode == "section" and at or nil end
+	-- draws the open page again: with a short dissolve, or at once (false if one is still running: try again later)
+	function D.turn(now)
+		if mode ~= "section" or not byName[at].page then return end
+		if now then
+			if anims.turn then return false end
+			finish()
+			build(at)
+			for _, p in panel.parts do p.show(true) end
+			panel.ready = true
+			return
+		end
+		finish()
+		local x, y = mouse()
+		fadePanel()
+		later("turn", 0.16, function()
+			anims.panel = nil
+			build(at)
+			play(panel.parts, x, y, false, 0.3, 0, 0.55, function() panel.ready = true end)
 		end)
 	end
 
@@ -1023,11 +1192,14 @@ function UI.new(def)
 	end
 	function fit()
 		finish()
-		local vp, part = viewport(), full and 1 or SIZE
+		local vp, part = viewport(), full and 1 or part
 		k = min(vp.X * part / 1440, vp.Y * part / 810)
 		P, W, H = 16 * k, full and vp.X or round(1440 * k), full and vp.Y or round(810 * k)
 		C = clamp(round(4.5 * k), 3, 12)
+		D.k, D.P, D.W, D.H, D.C, D.ms = k, P, W, H, C, max(8, round(17 * k))
+		D.cw = game:GetService("TextService"):GetTextSize(string.rep("0", 100), D.ms, Enum.Font.RobotoMono, Vector2.new(1e5, 1e5)).X / 100
 		put()
+		if def.fit then def.fit(D) end
 		fog.size()
 		place(grab, 0, 0, W, 2.4 * P)
 
@@ -1093,6 +1265,8 @@ function UI.new(def)
 		end
 	end
 
+	function win:resize(size) part = clamp(size, 0.3, 1); pos = nil; fit() end      -- 0.8: the window takes 80% of the screen
+
 	-- the arrow made of dots, over the window only
 	local arrow = new("ImageLabel", { Image = A.img.cursor, BackgroundTransparency = 1, ImageRectSize = Vector2.new(32, 32), Size = UDim2.fromOffset(32, 32), ZIndex = 20, Visible = false }, gui)
 	local icon                                                        -- what the game's own pointer was set to, while ours is out
@@ -1106,7 +1280,12 @@ function UI.new(def)
 		end
 		local ours, over = inside, false
 		if inside then
-			for _, b in panel.boxes do if under(b) then ours = false end end      -- Roblox shows its text pointer there
+			local bx = box.AbsolutePosition
+			for _, b in panel.boxes do                                  -- Roblox shows its text pointer there
+				local p, s = b.AbsolutePosition - bx, b.AbsoluteSize
+				if b.Visible and x >= p.X and y >= p.Y and x < p.X + s.X and y < p.Y + s.Y then ours = false end
+			end
+			if panel.over and panel.over.Parent then over = true end
 			for i = #hits, 1, -1 do
 				local b = hits[i]
 				if not b.Parent then table.remove(hits, i)
@@ -1142,17 +1321,20 @@ function UI.new(def)
 		if not win.alive then return end
 		if v == nil then v = not open end
 		if v == open then return end
-		open = v
+		open, win.open = v, v
 		letGo()
 		shield.Modal = open
+		if not v and icon ~= nil then UIS.MouseIconEnabled = icon; icon = nil end
 		fade(open and 1 or 0)
 	end
 	function win:unload(now)
 		if not win.alive then return end
-		win.alive, open = false, false
+		win.alive, open, win.open = false, false, false
+		local i = table.find(all, win)
+		if i then table.remove(all, i) end
 		letGo()
 		shield.Modal = false
-		if env.Window404 == win then env.Window404 = nil end
+		if env[slot] == win then env[slot] = nil end
 		call(def.onUnload)
 		local function gone()
 			for _, c in conns do c:Disconnect() end
@@ -1179,7 +1361,14 @@ function UI.new(def)
 		end
 	end)
 	on(UIS.InputEnded, function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then held, panel.drag = nil, nil end end)
-	on(UIS.InputBegan, function(i) if i.KeyCode == KEY and not UIS:GetFocusedTextBox() then win:toggle() end end)
+	on(UIS.InputBegan, function(i)
+		if i.KeyCode ~= KEY or UIS:GetFocusedTextBox() or all[1] ~= win then return end
+		local shown                                                    -- closed, first window, second window, closed again
+		for j, w in all do if w.open then shown = j end end
+		if shown then all[shown]:toggle(false) end
+		local following = all[(shown or 0) + 1]
+		if following then following:toggle(true) end
+	end)
 	local camera
 	local function watch()                                            -- a new screen size lays everything out again, in the middle
 		if camera then camera:Disconnect() end
@@ -1188,6 +1377,7 @@ function UI.new(def)
 	on(workspace:GetPropertyChangedSignal("CurrentCamera"), function() if workspace.CurrentCamera then watch() end end)
 	watch()
 
+	win.draw = D
 	fit()
 	on(RunService.RenderStepped, function(dt)
 		dt = min(dt, 0.05)
@@ -1204,6 +1394,10 @@ function UI.new(def)
 		if not box.Visible or not win.alive and not anims.window then return end
 		pointer(mouse())
 		reveal(dt)
+		for t, f in { [D] = panel.ready and D.step or nil, [def] = def.step } do
+			local ok, e = pcall(f, dt)
+			if not ok then t.step = nil; warn("[404] " .. tostring(e)) end
+		end
 		fog.step(dt)
 	end)
 	fade(1)

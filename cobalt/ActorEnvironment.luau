@@ -1,0 +1,526 @@
+--[[
+
+    Wax Environment replicated for actor env
+
+]]
+
+if getgenv().CobaltInitialized == true then
+	return
+end
+
+getgenv().CobaltInitialized = true
+
+type ActorData = {
+	Token: string,
+
+	IgnorePlayerModule: boolean,
+	LogBlockedRemotes: boolean,
+	UseAlternativeHooks: boolean,
+	IgnoredRemotesDropdown: { [string]: boolean },
+
+	ExecutorSupport: { [string]: { IsWorking: boolean } },
+}
+
+local Data: ActorData = COBALT_ACTOR_DATA
+
+local ChannelId, CurrentActor = ...
+local RelayChannel = get_comm_channel(ChannelId)
+
+local wax = { shared = {} }
+
+wax.shared.ExecutorSupport = Data.ExecutorSupport
+
+for _, Service in pairs({
+	"Players",
+	"HttpService",
+}) do
+	wax.shared[Service] = cloneref(game:GetService(Service))
+end
+
+wax.shared.Connections = {}
+
+wax.shared.Connect = function(Connection)
+	table.insert(wax.shared.Connections, Connection)
+	return Connection
+end
+
+wax.shared.Disconnect = function(Connection)
+	Connection:Disconnect()
+
+	local Index = table.find(wax.shared.Connections, Connection)
+	if Index then
+		table.remove(wax.shared.Connections, Index)
+	end
+
+	return true
+end
+
+wax.shared.LocalPlayer = wax.shared.Players.LocalPlayer
+local ContendingPlayerScripts = cloneref(wax.shared.LocalPlayer:QueryDescendants("PlayerScripts")[1] or wax.shared.LocalPlayer)
+if ContendingPlayerScripts:IsA("PlayerScripts") then
+	wax.shared.PlayerScripts = ContendingPlayerScripts
+else
+	wax.shared.PlayerScripts = nil
+
+	local ChildAddedConnection
+	ChildAddedConnection = wax.shared.Connect(wax.shared.LocalPlayer.ChildAdded:Connect(function(Child)
+		if Child:IsA("PlayerScripts") then
+			wax.shared.PlayerScripts = cloneref(Child)
+			wax.shared.Disconnect(ChildAddedConnection)
+		end
+	end))
+end
+
+wax.shared.ExecutorName = string.split(identifyexecutor(), " ")[1]
+
+wax.shared.newcclosure = wax.shared.ExecutorName == "AWP"
+		and function(f)
+			local env = getfenv(f)
+			local x = setmetatable({
+				__F = f,
+			}, {
+				__index = env,
+				__newindex = env,
+			})
+
+			local nf = function(...)
+				return __F(...)
+			end
+			setfenv(nf, x) -- set func env (env of nf gets deoptimized)
+			return newcclosure(nf)
+		end
+	or newcclosure
+
+wax.shared.getrawmetatable = wax.shared.ExecutorSupport["getrawmetatable"].IsWorking
+		and (getrawmetatable or debug.getmetatable)
+	or function()
+		return setmetatable({}, {
+			__index = function()
+				return function() end
+			end,
+		})
+	end
+
+wax.shared.restorefunction = function(Function: (...any) -> ...any, Silent: boolean?)
+	local Original = wax.shared.Hooks[Function]
+
+	if Silent and not Original then
+		return
+	end
+
+	assert(Original, "Function not hooked")
+
+	if restorefunction and isfunctionhooked(Function) then
+		restorefunction(Function)
+	else
+		wax.shared.Hooking.HookFunction(Function, Original)
+	end
+
+	wax.shared.Hooks[Function] = nil
+end
+
+local Hooking = {}
+
+wax.shared.AlternativeEnabled = Data.UseAlternativeHooks
+
+Hooking.HookFunction = function(Original, Replacement)
+	if wax.shared.ExecutorSupport["oth"].IsWorking and iscclosure(Original) and islclosure(Replacement) then
+		return oth.hook(Original, Replacement)
+	end
+
+	if islclosure(Replacement) then
+		Replacement = wax.shared.newcclosure(Replacement)
+	end
+
+	if not wax.shared.ExecutorSupport["hookfunction"].IsWorking then
+		return Original
+	end
+
+	return hookfunction(Original, Replacement)
+end
+
+Hooking.HookMetaMethod = function(object, method, hook)
+	local Metatable = wax.shared.getrawmetatable(object)
+	local originalMethod = rawget(Metatable, method)
+
+	if wax.shared.ExecutorSupport["oth"].IsWorking then
+		return oth.hook(originalMethod, hook)
+	end
+
+	if islclosure(hook) then
+		hook = wax.shared.newcclosure(hook)
+	end
+
+	if
+		Data.UseAlternativeHooks
+		or (
+			not wax.shared.ExecutorSupport["hookmetamethod"].IsWorking
+			and wax.shared.ExecutorSupport["getrawmetatable"].IsWorking
+		)
+	then
+		setreadonly(Metatable, false)
+		rawset(Metatable, method, hook)
+		setreadonly(Metatable, true)
+
+		return originalMethod
+	end
+
+	if not wax.shared.ExecutorSupport["hookmetamethod"].IsWorking then
+		if method == "__index" then
+			local _, Metamethod = xpcall(function()
+				return object[tostring(math.random())]
+			end, function(err)
+				return debug.info(2, "f")
+			end)
+
+			return Metamethod
+		elseif method == "__newindex" then
+			local _, Metamethod = xpcall(function()
+				object[tostring(math.random())] = true
+			end, function(err)
+				return debug.info(2, "f")
+			end)
+
+			return Metamethod
+		elseif method == "__namecall" then
+			local _, Metamethod = xpcall(function()
+				object:Mustard()
+			end, function(err)
+				return debug.info(2, "f")
+			end)
+
+			return Metamethod
+		end
+
+		return nil
+	end
+
+	return hookmetamethod(object, method, hook)
+end
+
+wax.shared.Hooking = Hooking
+
+wax.shared.Hooks = {}
+wax.shared.Settings = {
+	IgnorePlayerModule = { Value = Data.IgnorePlayerModule },
+	LogBlockedRemotes = { Value = Data.LogBlockedRemotes },
+	IgnoredRemotesDropdown = { Value = Data.IgnoredRemotesDropdown },
+}
+
+-- the hooks ask the save file for settings; in here those are the ones the main script sent
+wax.shared.SaveManager = {
+	GetState = function(_, Idx, Default)
+		local Setting = wax.shared.Settings[Idx]
+		if Setting and Setting.Value ~= nil then
+			return Setting.Value
+		end
+		return Default
+	end,
+}
+
+wax.shared.IsPlayerModule = function(Origin: LocalScript | ModuleScript, Instance: Instance): boolean
+	if Instance and Instance.ClassName ~= "BindableEvent" then
+		return false
+	end
+
+	if not Origin or typeof(Origin) ~= "Instance" or not Origin.IsA(Origin, "LuaSourceContainer") then
+		return false
+	end
+
+	local PlayerModule = Origin and Origin.FindFirstAncestor(Origin, "PlayerModule") or nil
+	if not PlayerModule then
+		return false
+	end
+
+	if PlayerModule.Parent == nil then
+		return true
+	end
+
+	if wax.shared.PlayerScripts then
+		return compareinstances(PlayerModule.Parent, wax.shared.PlayerScripts)
+	end
+
+	return false
+end
+wax.shared.ShouldIgnore = function(Instance, Origin)
+	return wax.shared.Settings.IgnoredRemotesDropdown.Value[Instance.ClassName] == true
+		or (wax.shared.Settings.IgnorePlayerModule.Value and wax.shared.IsPlayerModule(Origin, Instance))
+end
+
+local OnUnload
+
+local RelayConnection
+RelayConnection = RelayChannel.Event:Connect(function(Type, ...)
+	if Type == "Unload" then
+		RelayConnection:Disconnect()
+		wax.shared.Unloaded = true
+		for _, Connection in table.clone(wax.shared.Connections) do
+			wax.shared.Disconnect(Connection)
+		end
+
+		if OnUnload then
+			OnUnload()
+		end
+	elseif Type == "MainBlock" then
+		local Instance, EventType = ...
+		-- made here if this actor hasn't used the remote yet, so that its first call is blocked too
+		local Log = wax.shared.Logs[EventType][Instance] or wax.shared.NewLog(Instance, EventType)
+		Log:Block()
+	elseif Type == "MainIgnore" then
+		local Instance, EventType = ...
+		local Log = wax.shared.Logs[EventType][Instance] or wax.shared.NewLog(Instance, EventType)
+		Log:Ignore()
+	elseif Type == "MainSettingsSync" then
+		local Setting, Value = ...
+		if wax.shared.Settings[Setting] then
+			wax.shared.Settings[Setting].Value = Value
+		end
+	end
+end)
+
+wax.shared.Unloaded = false
+wax.shared.Communicator = RelayChannel
+
+wax.shared.Log = {}
+do
+	local Log = wax.shared.Log
+	Log.__index = Log
+
+	function Log.new(Instance, Type, Method, Index, CallingScript)
+		local NewLog = setmetatable({
+			Instance = Instance,
+			Type = Type,
+			Method = Method,
+			Index = Index,
+			Calls = {},
+			Ignored = false,
+			Blocked = false,
+		}, Log)
+
+		return NewLog
+	end
+
+	local FunctionToMetatadata
+
+	local GenerateUUID = wax.shared.HttpService.GenerateGUID
+	local function GenerateId()
+		return GenerateUUID(wax.shared.HttpService, false)
+	end
+
+	local function CreateTraversalState(Refs)
+		return {
+			CyclicRefs = Refs or {},
+			TableIds = setmetatable({}, { __mode = "k" }),
+			Functions = setmetatable({}, { __mode = "k" }),
+		}
+	end
+
+	local function FixTable(Table, State)
+		if not Table then
+			return nil
+		end
+
+		if not State or not State.CyclicRefs then
+			State = CreateTraversalState(State)
+		end
+
+		local CyclicRefs = State.CyclicRefs
+		local TableId = State.TableIds[Table]
+		if not TableId then
+			TableId = GenerateId()
+			State.TableIds[Table] = TableId
+		end
+
+		local OutputTable = {}
+		CyclicRefs[TableId] = OutputTable
+
+		local ContainsCyclicRef = false
+
+		for Key, Value in Table do
+			if type(Value) == "table" then
+				local ExistingId = State.TableIds[Value]
+				if ExistingId then
+					ContainsCyclicRef = true
+
+					OutputTable[Key] = {
+						__CyclicRef = true,
+						__Id = ExistingId,
+					}
+					continue
+				end
+
+				if getmetatable(Value) then
+					OutputTable[Key] =
+						"Cobalt: Impossible to bridge table with metatable from actor Environment to main Environment"
+					continue
+				end
+
+				local Result, _, ContainsCyclic = FixTable(Value, State)
+				if not Result then
+					continue
+				end
+
+				OutputTable[Key] = Result
+				ContainsCyclicRef = ContainsCyclicRef or ContainsCyclic
+			elseif type(Value) == "function" then
+				OutputTable[Key] = FunctionToMetatadata(Value, State)
+			else
+				OutputTable[Key] = Value
+			end
+		end
+
+		return OutputTable, CyclicRefs, ContainsCyclicRef
+	end
+
+	FunctionToMetatadata = function(Function, State)
+		if not Function then
+			return nil
+		end
+
+		if not State or not State.CyclicRefs then
+			State = CreateTraversalState()
+		end
+
+		local Metadata = {
+			Address = tostring(Function),
+			Name = debug.info(Function, "n"),
+			Source = debug.info(Function, "s"),
+			IsC = iscclosure(Function),
+		}
+
+		if State.Functions[Function] then
+			Metadata["Recursive"] = true
+			Metadata["Validation"] = Data.Token
+			Metadata["__Function"] = true
+
+			return Metadata
+		end
+
+		State.Functions[Function] = true
+
+		if not iscclosure(Function) then
+			Metadata["Upvalues"] = FixTable(debug.getupvalues(Function), State)
+			Metadata["Constants"] = FixTable(debug.getconstants(Function), State)
+			Metadata["Protos"] = FixTable(debug.getprotos(Function), State)
+			
+			if getfunctionhash then
+				Metadata["FunctionHash"] = getfunctionhash(Function)
+			end
+		end
+
+		-- to validate that this function was generated by FunctionToMetatadata
+		Metadata["Validation"] = Data.Token
+		Metadata["__Function"] = true
+
+		return Metadata
+	end
+
+	local function DeepClone(orig, copies)
+		copies = copies or {}
+		if typeof(orig) == "Instance" then
+			return cloneref(orig)
+		elseif typeof(orig) == "userdata" then
+			if getmetatable(orig) then
+				return newproxy(true)
+			else
+				return newproxy()
+			end
+		elseif typeof(orig) == "function" then
+			if clonefunction then
+				return clonefunction(orig)
+			end
+
+			return orig
+		elseif type(orig) ~= "table" then
+			return orig
+		elseif copies[orig] then
+			return copies[orig]
+		end
+
+		local copy = {}
+		copies[orig] = copy
+		for k, v in next, orig do
+			copy[DeepClone(k, copies)] = DeepClone(v, copies)
+		end
+		return copy
+	end
+
+	local ClassesConnectionsToggle = {
+		RemoteEvent = "OnClientEvent",
+		UnreliableRemoteEvent = "OnClientEvent",
+		BindableEvent = "Event",
+	}
+
+	function Log:SetConnectionsEnabled(enabled: boolean)
+		if not self.Instance or not ClassesConnectionsToggle[self.Instance.ClassName] then
+			return
+		end
+
+		local ConnectionName = ClassesConnectionsToggle[self.Instance.ClassName]
+		if self.Type ~= "Incoming" or not ConnectionName then
+			return
+		end
+
+		local LoggingFunctions = wax.shared.IncomingLogConnectionFunctions
+		for _, Connection in getconnections(self.Instance[ConnectionName]) do
+			if LoggingFunctions and LoggingFunctions[Connection.Function] then
+				continue
+			end
+
+			if enabled then
+				Connection:Enable()
+			else
+				Connection:Disable()
+			end
+		end
+	end
+
+	function Log:Call(RawInfo)
+		if self.Instance == wax.shared.Communicator then
+			return
+		end
+
+		RawInfo["Actor"] = CurrentActor
+		local Info = DeepClone(RawInfo)
+
+		--// Fix Arguments \\--
+		local OldArguments = Info.Arguments
+		Info.Arguments = {
+			Data = OldArguments,
+			n = OldArguments.n or rawlen(OldArguments),
+		}
+
+		if Info.OriginalInvokeArgs then
+			local OldOriginalInvokeArgs = Info.OriginalInvokeArgs
+			Info.OriginalInvokeArgs = {
+				Data = OldOriginalInvokeArgs,
+				n = OldOriginalInvokeArgs.n or rawlen(OldOriginalInvokeArgs),
+			}
+		end
+
+		-- if the channel can't be reached from here the call is missing from the log, but still goes through
+		pcall(function()
+			wax.shared.Communicator.Fire(wax.shared.Communicator, "ActorCall", self.Instance, self.Type, FixTable(Info))
+		end)
+	end
+
+	function Log:Ignore()
+		self.Ignored = not self.Ignored
+	end
+
+	function Log:Block()
+		self.Blocked = not self.Blocked
+		self:SetConnectionsEnabled(not self.Blocked)
+	end
+end
+
+wax.shared.Logs = {
+	Outgoing = {},
+	Incoming = {},
+}
+
+wax.shared.NewLog = function(Instance, Type, Method, CallingScript)
+	local NewLog = wax.shared.Log.new(Instance, Type, Method, 0, CallingScript)
+	wax.shared.Logs[Type][Instance] = NewLog
+	return NewLog
+end

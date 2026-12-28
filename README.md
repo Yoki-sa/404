@@ -14,6 +14,18 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 `("demo")` shows the window on its own, with sample tabs that do nothing.
 
+## Cobalt, the remote spy
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/main/cobalt.lua"))()
+```
+
+Works in any game and doesn't go through the loader. Shows every remote the game sends (Outgoing) and gets (Incoming): click one for its calls, click a call for its arguments, code and function, right-click either for more. **Ctrl+K** searches. It opens next to a game's script; **Right Shift** then goes from one window to the other.
+
+It's [Cobalt](https://github.com/notpoiu/cobalt) v0.4.1 by upio and deivid with the 404 window in place of its own. Settings, plugins and logs stay in the `Cobalt` folder of the executor's workspace, so existing plugins are found.
+
+Its parts are in `cobalt/`; `python tools/cobalt.py` puts them together into `cobalt.lua`.
+
 ## The window
 
 Every script uses the same window, `ui.lua`. Drag it by the top, **Right Shift** closes and opens it, the X unloads the script.
