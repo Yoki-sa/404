@@ -2,19 +2,28 @@
 local repo = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
 local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
 local render = game:GetService("RunService").RenderStepped
-local cache = "404/town-v1"
+local cache = "404/town-v2"
+local sheetCount = 96
+local total = sheetCount + 2
 local sheets, skipped = {}, false
 local gui = Instance.new("ScreenGui")
 gui.Name, gui.DisplayOrder = "404 Town Intro", 1001
 gui.IgnoreGuiInset, gui.ResetOnSpawn = true, false
+gui.ScreenInsets = Enum.ScreenInsets.None
+gui.ClipToDeviceSafeArea = false
 gui.Parent = game:GetService("CoreGui")
 local card = Instance.new("ImageButton")
 card.AnchorPoint, card.Position = Vector2.new(.5,.5), UDim2.fromScale(.5,.5)
 card.BackgroundColor3, card.BorderSizePixel = Color3.new(), 0
 card.Image, card.AutoButtonColor = "", false
-card.ImageRectSize = Vector2.new(512,288)
+card.ImageRectSize = Vector2.new(896,504)
+card.ResampleMode = Enum.ResamplerMode.Pixelated
 card.Size = UDim2.fromScale(1,1)
 card.Parent = gui
+local heading = Instance.new("ImageLabel")
+heading.BackgroundTransparency, heading.Visible = 1, false
+heading.AnchorPoint = Vector2.new(.5,0)
+heading.Parent = card
 card.Activated:Connect(function() skipped = true end)
 local label = Instance.new("TextLabel")
 label.Size, label.BackgroundTransparency = UDim2.fromScale(1,1), 1
@@ -36,28 +45,28 @@ local function intro()
 	for _, folder in {"404",cache} do
 		if not isfolder(folder) then makefolder(folder) end
 	end
-	local nextId, count, failed = -1, 0, false
-	local deadline = os.clock()+30
-	for _ = 1,5 do
+	local nextId, count, failed = -2, 0, false
+	local deadline = os.clock()+60
+	for _ = 1,6 do
 		task.spawn(function()
-			while nextId < 32 and not skipped and not failed and os.clock()<deadline do
+			while nextId < sheetCount and not skipped and not failed and os.clock()<deadline do
 				local i = nextId
 				nextId += 1
-				local ok, url = pcall(asset, i == -1 and "home" or i)
+				local ok, url = pcall(asset, i == -2 and "heading" or i == -1 and "home" or i)
 				if ok then sheets[i] = url else failed = true end
 				count += 1
 			end
 		end)
 	end
-	while count < 33 and not failed and not skipped and os.clock()<deadline do
-		label.Text = ("404    %02d / 33    click to skip"):format(count)
+	while count < total and not failed and not skipped and os.clock()<deadline do
+		label.Text = ("404    %02d / %d    click to skip"):format(count,total)
 		render:Wait()
 	end
-	if count < 33 or failed or skipped then return end
+	if count < total or failed or skipped then return end
 	local ready = false
 	task.spawn(function()
 		local urls = {}
-		for i = -1,31 do table.insert(urls,sheets[i]) end
+		for i = -2,sheetCount-1 do table.insert(urls,sheets[i]) end
 		ready = pcall(function() game:GetService("ContentProvider"):PreloadAsync(urls,function(_,status)
 			if status ~= Enum.AssetFetchStatus.Success then failed = true end
 		end) end)
@@ -66,16 +75,27 @@ local function intro()
 	while not ready and not skipped and not failed and os.clock()<deadline do render:Wait() end
 	if not ready or failed or skipped then return end
 	label.Visible = false
+	heading.Image = sheets[-2]
 	local start = os.clock()
 	while not skipped do
 		local t = os.clock()-start
 		local n = t >= 7.92 and 191 or math.floor(t*24)
-		card.Image = sheets[math.floor(n/6)]
-		card.ImageRectOffset = Vector2.new(512*(n%2),288*(math.floor(n/2)%3))
-		local view = workspace.CurrentCamera.ViewportSize
+		card.Image = sheets[math.floor(n/2)]
+		card.ImageRectOffset = Vector2.new(0,504*(n%2))
+		local view = gui.AbsoluteSize
 		local u = math.clamp((t-6.18)/1.74,0,1)
-		local w = math.min(view.X,view.Y*16/9)*(1-.2*u*u*(3-2*u))
-		card.Size = UDim2.fromOffset(w,w*9/16)
+		local cover = math.max(view.X,view.Y*16/9)
+		local fit = math.min(view.X,view.Y*16/9)
+		local w = cover + (.8*fit-cover)*u*u*(3-2*u)
+		card.Size = UDim2.fromOffset(math.ceil(w),math.ceil(w*9/16))
+		-- Keep the type inside the visible area even on ultrawide displays.
+		heading.Visible = t < 4.65
+		if heading.Visible then
+			local width = math.min(view.X*.65,view.Y*512/900)
+			heading.Size = UDim2.fromOffset(width,width*640/1024)
+			heading.Position = UDim2.new(.5,0,.5,-view.Y/2)
+			heading.ImageTransparency = math.max(1-t/.6,(t-4.43)/.22,0)
+		end
 		if t >= 7.92 then break end
 		render:Wait()
 	end

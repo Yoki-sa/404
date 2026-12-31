@@ -5,33 +5,43 @@ fs.mkdirSync(out,{recursive:true})
 async function exportArt(){
   const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader','--disable-background-networking']})
   try{
-    const p=await browser.newPage({viewport:{width:640,height:360}})
+    const p=await browser.newPage({viewport:{width:1120,height:630}})
     p.on('pageerror',e=>console.error(e))
     const html=fs.readFileSync(path.join(root,'preview/town.html'),'utf8')
       .replace('antialias:false, alpha:false','antialias:false, alpha:false, preserveDrawingBuffer:true')
       .replaceAll('requestAnimationFrame(frame);','window.renderField=frame;')
       .replace(/document.fonts.load\('200 213px Geist'\).*/, 'Object.assign(window,{field,film,ctx,homePlate,$});window.drawAt=t=>{start=0;introFrame(t*1000);renderField(100+t*1000)}')
       .replace('if(freeze===null)requestAnimationFrame(introFrame)','')
+      .replace('  masthead(t);','  window.drawHeading=masthead;')
+      .replace('400 17px Geist','500 29px Geist')
+      .replace("block(781,311,38,1.3","block(767,313,66,2")
+      .replace("ctx.fillStyle='#bbb';ctx.fillText('town'","ctx.fillStyle='#fff';ctx.fillText('town'")
     await p.route('http://localhost/town',r=>r.fulfill({contentType:'text/html',body:html}))
     await p.goto('http://localhost/town')
     await p.evaluate(async()=>{
       await document.fonts.load('200 213px Geist')
       await document.fonts.ready
-      if(!field.ok||$('field').width!==512)throw Error([field.ok,$('field').width,innerWidth,innerHeight].join(','))
+      if(!field.ok||$('field').width!==896)throw Error([field.ok,$('field').width,innerWidth,innerHeight].join(','))
     })
     const save=(file,url)=>fs.writeFileSync(path.join(out,file+'.png'),Buffer.from(url.split(',')[1],'base64'))
-    for(let i=0;i<32;i++){
+    for(let i=0;i<96;i++){
       save(i,await p.evaluate(i=>{
         const sheet=document.createElement('canvas')
-        sheet.width=1024;sheet.height=864
+        sheet.width=896;sheet.height=1008
         const pen=sheet.getContext('2d')
-        for(let j=0;j<6;j++){
-          drawAt(Math.min(7.90,(6*i+j)/24))
-          pen.drawImage($('field'),512*(j%2),288*Math.floor(j/2))
+        for(let j=0;j<2;j++){
+          drawAt(Math.min(7.90,(2*i+j)/24))
+          pen.drawImage($('field'),0,504*j)
         }
         return sheet.toDataURL()
       },i))
     }
+    save('heading',await p.evaluate(()=>{
+      film.width=1024;film.height=640
+      ctx.setTransform(2,0,0,2,-1088,0)
+      drawHeading(0)
+      return film.toDataURL()
+    }))
     save('home',await p.evaluate(()=>{
       film.width=1024;film.height=576;homePlate()
       const a=ctx.getImageData(0,0,1024,576).data
