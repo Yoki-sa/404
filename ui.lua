@@ -131,6 +131,14 @@ end
 local UI = {}
 
 function UI.new(def)
+	local tagId = def.tagId or def.slot or ("game_" .. tostring(game.PlaceId))
+	local tagFactory
+	if def.tagId ~= false then
+		local ok, result = pcall(function()
+			return loadstring(game:HttpGet(REPO .. "tags.lua"))()
+		end)
+		if ok then tagFactory = result else warn("[404] Tags unavailable: " .. tostring(result)) end
+	end
 	local slot = "Window404" .. (def.slot or "")
 	if env[slot] then pcall(env[slot].unload, env[slot], true) end
 	local A = files()
@@ -616,6 +624,16 @@ function UI.new(def)
 	------------------------------------------------------------------------------ first screen, name, tabs, marks
 	local TABS, state, byName = { "Home" }, {}, {}
 	for _, t in def.tabs do TABS[#TABS + 1] = t.name; byName[t.name] = t end
+	if tagFactory and not byName.Tags then
+		local ok, tags = pcall(tagFactory, tagId, A, gui)
+		if ok then
+			win.tags = tags
+			table.insert(TABS, "Tags")
+			byName.Tags = { name = "Tags", page = tags.page }
+		else
+			warn("[404] " .. tostring(tags))
+		end
+	end
 	local go, build, fit
 
 	local gate, title, tabs, marks = {}, { e = 0 }, { list = {} }, { list = {}, a = 0 }
@@ -1335,6 +1353,7 @@ function UI.new(def)
 		letGo()
 		shield.Modal = false
 		if env[slot] == win then env[slot] = nil end
+		if win.tags then call(win.tags.close) end
 		call(def.onUnload)
 		local function gone()
 			for _, c in conns do c:Disconnect() end

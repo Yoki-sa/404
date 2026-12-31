@@ -1155,7 +1155,7 @@ local function everything()                                       -- the button 
 end
 tabs[1].act = { "Turn everything on", "Turning on", "All on", everything }
 
-win = UI.new({ tabs = tabs, onUnload = function()
+win = UI.new({ tagId = "tap", tabs = tabs, onUnload = function()
 	alive = false
 	for _, c in links do c:Disconnect() end
 end })

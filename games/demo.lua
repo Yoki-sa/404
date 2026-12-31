@@ -1,7 +1,7 @@
 -- The window with the design's own pages, to look at: loadstring(...)("demo"). Its controls do nothing.
 local UI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/main/ui.lua"))()
 
-UI.new({ tabs = {
+UI.new({ tagId = "demo", tabs = {
 	{ name = "Display", toggles = { { "Fullscreen", true }, { "V-Sync", true }, { "HDR", false } }, fields = { { "Profile name", "Living room", "Name this setup" } },
 		sliders = { { "Brightness", 0, 100, 70, "%" }, { "Contrast", 0, 100, 50, "%" }, { "Field of view", 60, 120, 90, "°" } },
 		picks = { { "Resolution", { "2160p", "1440p", "1080p", "720p" }, 2 }, { "Quality", { "Low", "Medium", "High", "Ultra" }, 3 } }, act = { "Apply changes", "Applying", "Applied" } },
