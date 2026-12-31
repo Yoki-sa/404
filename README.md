@@ -10,14 +10,17 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 ## Tags
 
-Open Tags to preview and customize your overhead card. Sharing starts off. Choose
-**Share with this script** to exchange styles with other opted-in users in the
-same server running the same script. The window can be hidden while sharing.
-X disconnects. Choices last until unload. New scripts should pass a unique
+Open Tags to preview and customize your overhead card. **Sharing starts on**
+for players running the same script in the same server. Turn off **Share with
+this script** to disconnect and stay offline across games. To opt out before
+the first connection, set `getgenv().Tags404Offline = true` before loading.
+Hiding the window leaves sharing active. X disconnects. New scripts should pass a unique
 `tagId` to UI.new (defaults to the window slot or place ID).
 
-The default relay is configured. Enable sharing on each client to use it.
-No URL or account setup is needed for players.
+Choose Primary or Secondary, drag the hue strip and color square, or enter
+a six-digit hex value. Color, style, visibility and sharing preferences are
+saved together in `404/tags-v2.txt` in the executor workspace, shared by all
+404 scripts on that device. The default relay is configured.
 
 ### Hosting a separate relay
 
@@ -31,7 +34,7 @@ No URL or account setup is needed for players.
    with SHA-256. No Roblox server code, database setup or client API key.
 
 The Worker sees connection metadata including IP, a hash of the job and script,
-a per-room player hash and ten preset digits. Clients derive names locally.
+a per-room player hash, preset digits and two RGB colors. Clients derive names locally.
 Hashes are pseudonyms, not secrets or authentication. Anyone with the room
 details can imitate a tag. Never use tags to grant access. The relay stores
 only live socket state. Free quotas and the 128-connection room cap apply.

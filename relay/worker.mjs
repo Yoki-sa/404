@@ -25,8 +25,9 @@ export class Room {
   }
 
   webSocketMessage(ws, msg) {
-    if (typeof msg !== "string" || msg.length !== 42 ||
-        !/^[a-f0-9]{32}[1-4][1-8][1-8][1-3][1-4][1-3][1-4][1-4][12][12]$/.test(msg))
+    // Older clients send just the presets. New clients append four settings and two RGB colors.
+    if (typeof msg !== "string" || (msg.length !== 42 && msg.length !== 58) ||
+        !/^[a-f0-9]{32}[1-4][1-8][1-8][1-3][1-4][1-3][1-4][1-4][12][12](?:[1-3][1-4][1-3][1-4][a-fA-F0-9]{12})?$/.test(msg))
       return ws.close(1008, "Invalid tag")
     const id = msg.slice(0, 32)
     const old = ws.deserializeAttachment()
@@ -40,12 +41,16 @@ export class Room {
       }
       for (const peer of peers) {
         const data = peer.deserializeAttachment()
-        if (data) this.send(ws, data.msg)
+        if (data) this.send(ws, data.msg.slice(0, msg.length))
       }
     }
     ws.serializeAttachment({ id, msg, time: now })
-    if (old?.msg !== msg)
-      for (const peer of peers) if (peer.deserializeAttachment()) this.send(peer, msg)
+    if (old?.msg !== msg) {
+      for (const peer of peers) {
+        const data = peer.deserializeAttachment()
+        if (data) this.send(peer, msg.slice(0, data.msg.length))
+      }
+    }
     this.send(ws, msg)
   }
 
