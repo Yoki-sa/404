@@ -16,7 +16,10 @@ same server running the same script. The window can be hidden while sharing.
 X disconnects. Choices last until unload. New scripts should pass a unique
 `tagId` to UI.new (defaults to the window slot or place ID).
 
-### One-time relay setup for the maintainer
+The default relay is configured. Enable sharing on each client to use it.
+No URL or account setup is needed for players.
+
+### Hosting a separate relay
 
 1. Use a Cloudflare Workers Free account. From this repository run
    `cd relay` then `pnpm dlx wrangler@4 deploy` and complete Cloudflare login.

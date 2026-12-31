@@ -50,6 +50,8 @@ export class Room {
   }
 
   webSocketClose(ws) {
+    // Acknowledge the peer's close frame on this Workers compatibility date.
+    if (ws.readyState === 2) ws.close(1000, "Closed")
     const data = ws.deserializeAttachment()
     if (!data) return
     ws.serializeAttachment(null)

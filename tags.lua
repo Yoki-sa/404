@@ -1,5 +1,5 @@
--- 404 / Tags. Set this once after deploying relay/ or use getgenv().Tags404Relay.
-local RELAY = ""
+-- 404 / Tags. Override with getgenv().Tags404Relay before enabling sharing.
+local RELAY = "wss://four-tags.four-tags-404.workers.dev"
 local Players = game:GetService("Players")
 local me = Players.LocalPlayer
 local offset = UDim2.fromOffset
