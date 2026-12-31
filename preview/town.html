@@ -80,6 +80,8 @@ canvas.d{display:block}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 
 body{background:#101010}
+#film.plate{opacity:0;transition:opacity .45s;filter:brightness(.45)}
+[data-at=home] #film.plate{opacity:.7}
 .intro #gate,.intro .grab{visibility:hidden}
 #film{position:absolute;inset:0;width:100%;height:100%;z-index:10;cursor:pointer}
 #replay{position:fixed;bottom:3.4vh;left:50%;transform:translateX(-50%);font:12px Geist,Arial,sans-serif;color:#888;cursor:pointer;letter-spacing:.02em}
@@ -218,16 +220,21 @@ void main(){
     float air=mix(1.-.91*quiet,.12,smoothstep(1.84,2.67,opening));
     float light=artPx.r;
     // Mid-gray is the figure mask. Use the window's cell centers, Bayer thresholds and drift.
-    float figure=1.-smoothstep(.52,.74,light);
-    float shade=clamp(1.12-.88*u.y+.11*d+.24*w.x,0.,1.);
-    float printDot=dot_(px,c,cell*(.16+.17*shade))*smoothstep(th-.11,th+.11,shade+.26);
-    float value=mix(light,.055+.21*shade+.65*printDot,figure);
-    float rim=1.-texture(art,(px-vec2(1.25,1.55)*unit)/R).a;
-    value=max(value,figure*rim*.98);
+    float figure=1.-smoothstep(.51,.83,light);
+    float shade=clamp(1.72*light+.15*w.x+.10*d,0.,1.);
+    float printDot=dot_(px,c,cell*(.18+.19*shade))*smoothstep(th-.06,th+.06,shade+.12);
+    float value=mix(light,.43*light+.66*printDot,figure);
+    float rim=1.-texture(art,(px-vec2(1.35,1.65)*unit)/R).a;
+    value=max(value,figure*rim*.93);
+    // Preserve the ink-black cutouts on the pistol and tool.
+    value=mix(value,light,1.-smoothstep(.04,.12,light));
     float reveal=mix(r,value,settle)*wave;
     vec3 drawing=mix(vec3(g*air*.69),vec3(reveal),artPx.a*wave);
     float splash=smoothstep(.23,.55,artPx.r-artPx.g);
-    drawing=mix(drawing,paint,splash*artPx.a);
+    // Fragment the wet edge into the same ordered cells as the fog.
+    float wet=splash*smoothstep(.02,.92,artPx.a+.24*(d-th));
+    vec3 drops=paint*(.54+.46*r)+vec3(.46,.03,.04)*r*step(th,d+.15);
+    drawing=mix(drawing,drops,wet);
     float dist=length(q+vec2(.17,.018));
     float front=opening-dist*.82+.17*w.x+.08*th;
     float lift=smoothstep(3.29,4.36,front);
@@ -235,6 +242,17 @@ void main(){
     vec3 printColor=mix(paint,vec3(g),lift);
     printColor+=vec3(.4*tide*r*step(th,d+.3));
     base=mix(drawing,printColor,smoothstep(2.47,3.13,front));
+  }else if(home>.01 && open_<.99){
+    float mask=texture(art,px/R).a;
+    vec2 stride=vec2(2.5*unit)/R;
+    float edge=max(texture(art,px/R+stride).a,texture(art,px/R-stride).a);
+    vec2 delta=vec2(6.,8.)*cell/R;
+    float halo=texture(art,c/R+delta).a+texture(art,c/R-delta).a;
+    halo+=texture(art,c/R+delta*vec2(-1.,1.)).a+texture(art,c/R+delta*vec2(1.,-1.)).a;
+    float under=max(g,.64*dot_(px,c,cell*.28)*step(th,min(.77,halo*.34)));
+    float outline=abs(mask-edge)*.56;
+    float silhouette=max(outline,mix(under,.018,mask));
+    base=mix(base,vec3(silhouette),home*(1.-open_));
   }
   o=vec4(base,1.);
 }`;
@@ -330,13 +348,7 @@ const field = (() => {
   requestAnimationFrame(frame);
   const local = e => { const r=win.getBoundingClientRect(); return [(e.x-r.left)*dpr,(e.y-r.top)*dpr]; };
   return {ok:true, goal, ptrTo, local,
-    intro(t){
-      opening=t;dirty=t>=0&&t<3.85;
-      if(t<0){
-        gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,artwork);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4))
-      }
-    },
+    intro(t){opening=t;dirty=t<3.85},
     size(w,h){ cv.width=Math.round(w*dpr); cv.height=Math.round(h*dpr); if (done){ const f=done; done=null; U.run=-1; f(); } },
     ripple(e){ if (!still){ rips[ri++%4] = [...local(e),.001]; } },
     play(els, opt, cb){ if (still) return cb(); if (done){ const f=done; done=null; f(); }
@@ -451,21 +463,180 @@ function masthead(t){
   block(781,311,38,1.3,0,'#999');
   ctx.restore()
 }
-function target(hit){
-  const bend=smooth(0,.42,hit);
-  pivot(201,749,-.49*bend,-54*bend,98*bend*bend);
-  pivot(285,487,.51-.39*smooth(0,.15,hit),-25*bend,-8*bend);
-  block(206,368,155,146,38);block(250,359,65,19,6);
+// Opening blocking in seconds. The hand, slide, muzzle and casing share one pivot.
+const PISTOL=4.28, HIT=4.43;
+const pale='#efefef',edge='#bbb',dark='#151515';
+function beat(a,b,c,d,t){return smooth(a,b,t)*(1-smooth(c,d,t))}
+// Tonal planes are rasterized into the same halftone screen as the background.
+// The head profile follows the rounded ends of the classic R6 cylinder.
+function ramp(x,y,x2,y2,stops){
+  const g=ctx.createLinearGradient(x,y,x2,y2);
+  for(const [p,c] of stops)g.addColorStop(p,c);
+  return g
+}
+const key='#e6e6e6',shade='#171717',noir='#080808';
+function head(x,y,yaw,tilt,lowKey=false){
+  ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
+  const profile='M-80 -34 C-79 -57 -63 -68 -39 -70 Q0 -74 39 -70 C66 -67 80 -54 80 -32 L80 32 C80 57 62 67 41 70 Q0 77 -41 70 C-66 66 -80 52 -80 32Z';
+  ctx.save();ctx.clip(new Path2D(profile));
+  const center=.48+.30*yaw;
+  const wrap=ramp(-80,0,80,0,[
+    [0,'#484848'],[.04,lowKey?'#353535':'#828282'],
+    [center,lowKey?'#111':'#515151'],[.93,lowKey?'#090909':'#1c1c1c'],[1,'#555']]);
+  block(-82,-75,164,152,0,wrap);
+  block(-82,-75,164,152,0,ramp(0,-72,0,74,[
+    [0,'#ffffffad'],[.13,'#ffffff38'],[.29,'#ffffff00'],[.68,'#00000000'],[1,'#000000d9']]));
+  stroke('M-78 -26Q-75 -59 -47 -64Q3 -73 53 -64',2.5,key);
+  ctx.restore();
+  stroke(profile,1.7,'#969696');
+  ctx.restore()
+}
+// Project a beveled rectangular part. The two visible sides trade widths as the torso turns.
+function plane(d,c,line='#111',w=2){
+  shape(d,c);stroke(d,w,line)
+}
+function torso(x,y,yaw,stride){
+  ctx.save();ctx.translate(x,y);
+  const a=Math.abs(yaw),w=238*Math.cos(a),depth=119*Math.sin(a);
+  const left=-(w+depth)/2,right=-left,corner=left+w;
+  const top=16*Math.cos(a),rise=15*Math.sin(a);
+  ctx.scale(yaw<0?-1:1,1);
+  for(const i of [1,-1]){
+    const hip=i*w*.25;
+    pivot(hip,236,i*stride*.16);
+    block(hip-w*.245-depth*.42,223,w*.49+depth*.84,244,4,i===1?'#151515':'#292929');
+    block(hip-w*.245-depth*.42,231,w*.46,236,3,i===1?'#292929':'#363636');
+    ctx.restore()
+  }
+  ctx.translate(0,-top*.42);
+  plane(`M${left} 0l${w} ${rise}v238l${-w} ${-rise}Z`,
+    ramp(0,0,0,248,[[0,'#494949'],[.25,'#303030'],[1,'#121212']]));
+  if(depth>1)plane(`M${corner} ${rise}l${depth} ${-top}v238l${-depth} ${top}Z`,'#151515');
+  plane(`M${left} 0l${depth} ${-top}l${w} ${rise}l${-depth} ${top}Z`,'#696969');
+  stroke(`M${left} 0l${w} ${rise}l${depth} ${-top}`,2,key);
+  oval(0,0,73,12,0,noir);
+  ctx.restore()
+}
+function arm(length,width,bevel,bright=false){
+  const h=width/2,end=-length,back=width*.42;
+  const top=bright?'#bdbdbd':'#757575';
+  ctx.lineJoin='round';
+  plane(`M${end} ${-h}H${back}V${h}H${end}Z`,
+    ramp(0,-h,0,h,[[0,bright?'#585858':'#373737'],[1,bright?'#303030':'#181818']]));
+  plane(`M${end} ${-h}l${bevel} -15H${back+bevel}l${-bevel} 15Z`,top);
+  plane(`M${back} ${-h}l${bevel} -15v${width}l${-bevel} 15Z`,'#121212');
+  stroke(`M${end} ${-h}H${back}`,2,key)
+}
+function tool(){
+  // Projected lettering on three planes of the F3X cube.
+  block(-11,33,22,82,3,shade);
+  stroke('M-10 49V101',2,key);
+  plane('M-65 -45L30 -26V69L-65 47Z',noir,key,2);
+  plane('M-65 -45L-26 -73L69 -52L30 -26Z','#444',key,2);
+  plane('M30 -26L69 -52V39L30 69Z','#181818',key,2);
+  ctx.save();ctx.transform(1,.22,0,1,-18,10);ctx.fillStyle=key;ctx.textAlign='center';
+  ctx.font='500 14px Geist';ctx.fillText('BUILDING',0,-17);
+  ctx.font='400 22px Geist';ctx.fillText('TOOLS',0,2);
+  ctx.font='italic 11px Geist';ctx.fillText('by',0,14);
+  ctx.font='800 24px Geist';ctx.fillText('F3X',0,36);ctx.restore();
+  ctx.save();ctx.transform(.43,-.31,0,1,49,12);ctx.fillStyle=key;
+  ctx.font='700 25px Geist';ctx.textAlign='center';ctx.fillText('F3X',0,2);ctx.restore()
+}
+function builder(t,hit){
+  const turn=smooth(2.04,2.94,t),look=smooth(1.86,2.47,t);
+  const flinch=beat(1.62,1.77,1.8,2.2,t),brace=smooth(3.36,4.04,t);
+  const snap=smooth(0,.14,hit),fall=smooth(.06,.83,hit);
+  const breath=3*Math.sin(t*3)*(1-brace);
+  const y=542+breath-11*flinch;
+  pivot(547,782,-.045*(1-turn)-.055*brace-.42*fall,-9*brace-59*fall,146*fall*fall);
+  const shoulder=663-22*turn;
+  pivot(shoulder,y+54,-.018-.13*flinch-.1*turn-.31*snap);
+  block(shoulder-49,y-11,113,248,4,'#222');
+  block(shoulder+34,y-8,27,237,2,'#101010');
+  stroke(`M${shoulder-48} ${y-11}h107`,3,key);ctx.restore();
+  torso(540,y,-1.06+2.13*turn,0);
+  const nod=.09*beat(1.94,2.17,2.2,2.63,t);
+  head(511+54*look-17*snap,y-76-9*flinch,-1+2*look,
+    -.19*(1-look)+.12*flinch+nod+.065*look-.15*brace-.43*snap);
+  const work=Math.sin(t*5)*.048*(1-flinch)*(1-look);
+  const angle=.015+work+.13*flinch-1.34*turn-.27*brace+.32*snap;
+  ctx.save();ctx.translate(495-39*Math.sin(turn*Math.PI)+21*turn,y+64);ctx.rotate(angle);
+  arm(205,110,24,true);
+  block(-204,-54,42,108,1,'#aaa');
+  ctx.translate(-184,-3);
+  ctx.rotate(-angle*.33-.13*turn);
+  ctx.translate(-18-110*fall,-103+Math.max(0,hit-.09)**2*800);
+  tool();ctx.restore();
+  ctx.restore()
+}
+function eagle(shot){
+  // DE50 profile, a black ink shape with cut lines matching the rifle.
+  const slide=15*beat(.022,.081,.092,.21,shot);
+  const metal='#080808',edgeLight='#999';
+  ctx.save();ctx.translate(-152,-90);ctx.scale(1.23,1.23);
+  const back='M78 9H108L118 18L117 22Q127 22 130 27L119 28Q112 29 115 38L126 69Q128 72 124 73L95 73L84 40L80 26H62Z';
+  const barrel='M0 2H76V21H5L0 13Z';
+  const slidePath='M73 3H106L110 0H114L116 5L119 20H72Z';
+  const border=(d,c)=>{stroke(d,2.1,edgeLight);shape(d,c)};
+  ctx.lineJoin='round';
+  border(back,metal);
+  border(barrel,metal);
+  shape('M4 3L5 -2H9L12 3Z',key);
+  for(let i=0;i<9;i++)block(14+i*6,0,4,3,0,'#888');
+  stroke('M5 11H73M8 17H62',1,'#626262');
+  shape('M35 20L61 23Q65 25 65 32V38L70 42H91L91 38H70L68 32Q67 24 74 24H88V19Z',metal);
+  stroke('M41 21H59Q65 21 66 31V36Q66 41 73 41H87',1.7,key);
+  stroke('M78 24Q85 31 77 37',2.4,edgeLight);
+  ctx.save();ctx.translate(slide,0);
+  border(slidePath,metal);
+  stroke('M74 6H106L111 12',1.2,'#aaa');
+  for(let i=0;i<7;i++)stroke('M'+(89+i*3)+' 10l-2 8',1,'#777');
+  block(75,8,12,5,1,'#383838');oval(101,8,2,2,0,key);
+  ctx.restore();
+  stroke('M91 28L106 28L119 66L101 66Z',1.4,'#717171');
+  oval(105,46,3,3,0,'#686868');
+  block(94,70,33,4,1,'#888');
+  ctx.restore();
+  if(shot>=0&&shot<.16){
+    ctx.save();ctx.translate(-152,-82);ctx.scale(.37,.68);ctx.translate(-840,-464);muzzle(shot);ctx.restore()
+  }
+}
+function visitor(t){
+  const shot=t-PISTOL,walk=smooth(.12,1.47,t);
+  const tap=beat(1.02,1.63,1.73,2.40,t),press=beat(1.54,1.66,1.7,1.91,t);
+  const raise=smooth(2.77,3.68,t),settle=beat(3.41,3.66,3.69,3.96,t);
+  const kick=beat(.033,.12,.15,.56,shot);
+  const step=Math.sin(walk*Math.PI*4)*(1-smooth(1.22,1.49,t));
+  const x=1098+356*(1-walk)-24*press+16*raise+17*kick;
+  const y=532-9*Math.abs(step)+2*Math.sin(t*3.1)*(1-raise);
+  ctx.save();ctx.translate(x,y);
+  ctx.save();ctx.translate(-96,54);ctx.rotate(-1.49+1.60*tap+.11*press);
+  arm(270,96,14);block(-270,-47,37,94,2,'#888');ctx.restore();
+  torso(0,0,-1.13+.17*tap,step);
+  head(-13-10*press,-73,-.94,-.057-.09*press+.055*raise+.06*kick,true);
+  ctx.translate(-31,61);
+  const pitch=-1.43+1.642*raise+.031*settle+.32*kick;
+  ctx.rotate(pitch);arm(241,106,12);
+  ctx.translate(-216,0);ctx.rotate(-pitch-.94*(1-raise)+.32*kick);
+  eagle(shot);ctx.restore();
+  if(shot>0&&shot<.68){
+    const u=shot/.68;
+    pivot(850,461,u*12,222*u,-169*Math.sin(Math.PI*u)+91*u*u);
+    block(838,456,22,9,1,pale);block(857,455,3,11,1,edge);ctx.restore()
+  }
+}
+function targetSilhouette(){
+  pivot(285,487,.51);
+  block(204,368,160,146,38);
   ctx.restore();
   shape('M121 482L321 495L358 694L260 782L67 707Z');
-  pivot(183,636,.76+.32*bend);
+  pivot(183,636,.76);
   block(196,625,335,104,15);ctx.restore();
   block(187,659,333,107,15);
-  pivot(155,563,-.263+.45*bend-.22*smooth(0,.13,hit));
+  pivot(155,563,-.263);
   block(115,564,342,125,15);
   block(404,565,51,123,10,'#faf9f6');
   block(113,557,268,7,1,paper);
-  ctx.restore();
   ctx.restore()
 }
 function rifle(){
@@ -487,34 +658,28 @@ function rifle(){
   block(1111,437,67,6,2,'#999895');
   stroke('M1151 478Q1153 500 1172 486',5,paper);
 }
-function shooter(shot,t){
-  const kick=smooth(.029,.124,shot)*(1-smooth(.14,.75,shot));
-  const body=smooth(.047,.19,shot)*(1-smooth(.22,.95,shot));
-  pivot(1343,910,.078*body,10*body,2*Math.sin((t-.96)*2));
+function rifleSilhouette(){
   block(1184,488,263,498,16);
   block(1191,747,250,27,2,'#141414');
   block(1308,522,152,56,10);
-  pivot(1292,477,-.205+.05*body,8*body,4*body);
-  block(1215,348,158,158,41);block(1261,339,67,19,5);ctx.restore();
-  // The bore points through the contact point until the projectile clears it.
-  pivot(1294,484,aim+.147*kick,24*kick,30-3*kick);
+  pivot(1292,477,-.205);
+  block(1214,354,160,146,38);ctx.restore();
+  pivot(1294,484,.065,0,30);
   ctx.save();ctx.shadowColor='#eee';ctx.shadowBlur=1.5;
   rifle();
   ctx.restore();
-  muzzle(shot);
-  pivot(1284,559,.36-.05*kick);
+  pivot(1284,559,.36);
   block(979,562,345,123,14);block(981,560,58,4,1,paper);ctx.restore();
   pivot(1370,560,.24);
   block(1127,503,279,125,16);ctx.restore();
   // Leave the thumb and the top of the receiver visible against the sleeve.
   stroke('M1129 505L1195 522',3,'#6b6967');
-  ctx.restore();ctx.restore()
+  ctx.restore()
 }
 const spray=Array.from({length:450},(_,i)=>{
   const a=random()*Math.PI*2, speed=60+random()**2*890;
   return {a,dx:Math.cos(a)*speed-225,dy:Math.sin(a)*speed*.72-56,r:random()**4*13+1,lag:random()*.12}
 });
-const flight=.65, contactX=382, contactY=434, aim=Math.atan2(464-contactY,840-contactX);
 function muzzle(t){
   if(t<0 || t>.16)return;
   ctx.save();ctx.translate(840,464);
@@ -529,52 +694,15 @@ function muzzle(t){
   }
   ctx.restore()
 }
-// A quick departure and arrival with a slower middle exposure.
-function travel(shot){
-  const u=sat(shot/flight);
-  return .48*u+.26*(1-(1-u)**5+u**5)
+function projectile(){
+  // Round-nose handgun slug / longer rifle projectile. No case attached.
+  const jacket=ctx.createLinearGradient(0,-8,0,8);
+  for(const [p,c] of [[0,'#aaa'],[.22,'#fff'],[.43,'#aaa'],[.7,'#252525'],[1,'#bbb']])jacket.addColorStop(p,c);
+  const hull='M0 0C0 -5 9 -9 17 -9H31V9H17C9 9 0 5 0 0Z';
+  shape(hull,jacket);stroke(hull,1.2,paper);
+  block(25,-6.8,2,13.6,0,dark);
+  block(28,-6.8,1,13.6,0,pale)
 }
-function roundInFlight(shot){
-  const path=travel(shot),x=840-(840-contactX)*path;
-  ctx.save();ctx.translate(x,464-(464-contactY)*path);ctx.rotate(aim);
-  // Constrain the wake to the distance already travelled.
-  const length=Math.min(245,path*Math.hypot(840-contactX,464-contactY));
-  ctx.beginPath();ctx.rect(-4,-48,length+4,96);ctx.clip();
-  const wake=ctx.createLinearGradient(15,0,247,0);
-  wake.addColorStop(0,'#ffffffdc');wake.addColorStop(.4,'#ffffff4d');wake.addColorStop(1,'#ffffff00');
-  shape('M32 -2L247 0L32 2Z',wake);
-  for(let i=0;i<17;i++){
-    const side=i%2?1:-1, speed=(i*37+shot*620)%173;
-    const y=side*(4+i%6+speed*.04),a=23+speed;
-    ctx.globalAlpha=(1-speed/173)*.52;
-    oval(a,y,3+i%5*3.6,.53,side*.035,i%3?ink:paper);
-  }
-  ctx.globalAlpha=1;
-  // Tapered ogive, polished shoulder and dark boat-tail, drawn in the print palette.
-  const jacket=ctx.createLinearGradient(0,-6,0,6);
-  for(const [p,color] of [[0,'#111'],[.14,'#3e3c3b'],[.22,'#f1ece4'],[.31,'#93908c'],[.48,'#262423'],[.82,'#060606'],[1,'#77736e']])jacket.addColorStop(p,color);
-  const profile='M0 0Q11 -5.6 23 -6H40L46 -4.6V4.6L40 6H23Q11 5.6 0 0Z';
-  shape(profile,jacket);stroke(profile,1.1,paper);
-  shape('M0 0Q5 -3 11 -4L10 4Q5 3 0 0Z',paper);
-  block(34,-6,2,12,0,ink);block(37,-6,1,12,0,'#969390');
-  ctx.restore()
-}
-function fire(shot,hit){
-  if(shot<0)return;
-  if(shot<.87){
-    const u=shot/.87;
-    pivot(1134,444,u*10,221*u,-189*Math.sin(u*Math.PI)+94*u*u);
-    block(1120,439,26,10,2);block(1121,441,23,2,0,'#93908c');block(1144,438,3,12);ctx.restore()
-  }
-  if(hit<0)roundInFlight(shot);
-  else{
-    for(const p of spray){
-      const u=Math.max(0,hit-p.lag),f=1-Math.exp(-u*3.6);
-      if(u>0)oval(contactX+p.dx*f,contactY+p.dy*f+u*u*312,p.r*(1+2*Math.exp(-u*8)),p.r*.72,p.a,red)
-    }
-  }
-}
-
 // Red areas select the impact layer of the window shader.
 const spots=Array.from({length:275},(_,i)=>{
   const x=random()*1840-120,y=random()*1110-105,a=Math.atan2(y-430,x-318);
@@ -597,31 +725,55 @@ function lens(t){
   }
   ctx.globalCompositeOperation='source-over'
 }
-function scene(t){
-  const shot=t-.96,hit=shot-flight;
+// A single still plate tucked below the tabs. No second shot or playback.
+function homePlate(){
+  ctx.setTransform(film.width/1600,0,0,film.height/900,0,0);
+  ctx.clearRect(0,0,1600,900);
+  ctx.save();ctx.translate(4,218);ctx.scale(.78,.78);targetSilhouette();ctx.restore();
+  ctx.save();ctx.translate(424,218);ctx.scale(.78,.78);rifleSilhouette();ctx.restore()
+}
+function firstScene(t){
   ctx.setTransform(film.width/1600,0,0,film.height/900,0,0);
   ctx.clearRect(0,0,1600,900);
   masthead(t);
-  ctx.save();
-  const shock=hit<0?0:Math.exp(-hit*11);
-  const track=smooth(-.06,.36,shot),focus=track*(1-smooth(.4,1.03,shot));
-  const zoom=1+.035*smooth(0,.96,t)+.75*focus+.45*smooth(.38,1.21,shot);
-  ctx.translate(800+Math.sin(hit*75)*shock*24,450+Math.cos(hit*93)*shock*14);
-  ctx.scale(zoom,zoom);
-  ctx.translate(-800+track*(89+172*travel(shot)),-450+focus*9);
-  target(hit);shooter(shot,t);fire(shot,hit);
-  ctx.restore();
-
-  if(hit>0){
-    if(!field.ok)block(0,0,1600,900,0,'rgba(0,0,0,'+smooth(.41,1.03,hit)+')');
-    lens(hit);
+  const shot=t-PISTOL,hit=t-HIT;
+  const close=smooth(2.72,4.26,t),follow=smooth(0,.62,hit);
+  const shock=hit<0?0:Math.exp(-hit*13);
+  ctx.save();ctx.translate(800+Math.sin(hit*81)*shock*14,466+Math.sin(hit*113)*shock*12);
+  const zoom=.92+.10*smooth(0,2.65,t)+.57*close+.24*follow;
+  ctx.scale(zoom,zoom);ctx.translate(-800+54*close+55*follow,-478);
+  visitor(t);builder(t,hit);
+  if(shot>=0&&hit<0){
+    const u=shot/(HIT-PISTOL);
+    ctx.save();ctx.translate(720-105*u,465);
+    ctx.beginPath();ctx.rect(-2,-14,2+105*u,28);ctx.clip();
+    const wake=ctx.createLinearGradient(22,0,98,0);
+    wake.addColorStop(0,'#fff');wake.addColorStop(1,'#ffffff00');
+    shape('M25 -1.6L102 0L25 1.6Z',wake);
+    projectile();ctx.restore()
   }
+  if(hit>0){
+    for(const p of spray){
+      const age=hit-p.lag;
+      if(age<=0)continue;
+      const v=1-Math.exp(-age*4.2);
+      oval(614+p.dx*v,465+p.dy*v+age*age*278,p.r*(.8+2*Math.exp(-age*6)),p.r*.7,p.a,red)
+    }
+  }
+  ctx.restore();
+  if(hit>0)lens(hit)
 }
 let start,ended=false;
 const freeze=new URLSearchParams(location.search).get('frame');
 function finishIntro(){
   if(ended)return;
-  ended=true;field.intro?.(-1);film.remove();win.style.transform='';win.classList.remove('intro');
+  ended=true;
+  if(film.width<640){film.width=1600;film.height=900}
+  homePlate();field.intro?.(-1);
+  film.style.pointerEvents='none';
+  if(!field.ok){film.classList.add('plate');film.style.opacity=''}
+  else film.hidden=true;
+  win.style.transform='';win.classList.remove('intro');
   field.goal.blood=0;field.goal.live=1;field.goal.home=1;
   win.dataset.at='home';hide([title,tabs]);lines(false);
   field.play([title,tabs],{at:mid(title),flood:false,spread:.38,delay:0,dur:1.35},()=>reveal([title,tabs]))
@@ -629,7 +781,8 @@ function finishIntro(){
 function introFrame(ms){
   if(ended)return;
   if(start===undefined)start=ms;
-  const t=freeze===null?(ms-start)/1000:Number(freeze);
+  const elapsed=freeze===null?(ms-start)/1000:Number(freeze);
+  const t=Math.min(elapsed,Math.max(1.15,elapsed-HIT+1.61));
   if(t>=5.1){finishIntro();return}
   const w=Math.round(Math.min(innerWidth,innerHeight*16/9)*Math.min(2,devicePixelRatio||1));
   if(film.width!==w){film.width=w;film.height=Math.round(w*9/16)}
@@ -637,7 +790,7 @@ function introFrame(ms){
   const scale=Math.min(innerWidth/win.offsetWidth,innerHeight/win.offsetHeight);
   win.style.transform='scale('+(1+(scale-1)*(1-shrink))+')';
   film.style.opacity=field.ok?0:1-fade;
-  if(t<3.85)scene(t);
+  if(t<3.85)firstScene(elapsed);
   field.intro?.(t);
   field.goal.blood=(field.ok?smooth(1.49,1.62,t):smooth(2.39,3.34,t))*(1-smooth(3.25,4.99,t));
   field.goal.live=.68;
