@@ -1,31 +1,47 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
 local repo = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
+local core = game:GetService("CoreGui")
+local introName = "404 Town Intro"
+if core:FindFirstChild(introName) then return end
 local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
+if core:FindFirstChild(introName) then return end
 local render = game:GetService("RunService").RenderStepped
 local cache = "404/town-v2"
 local sheetCount = 96
 local total = sheetCount + 2
 local sheets, skipped = {}, false
 local gui = Instance.new("ScreenGui")
-gui.Name, gui.DisplayOrder = "404 Town Intro", 1001
+gui.Name, gui.DisplayOrder = introName, 1001
 gui.IgnoreGuiInset, gui.ResetOnSpawn = true, false
 gui.ScreenInsets = Enum.ScreenInsets.None
 gui.ClipToDeviceSafeArea = false
-gui.Parent = game:GetService("CoreGui")
+gui.Parent = core
 local card = Instance.new("ImageButton")
 card.AnchorPoint, card.Position = Vector2.new(.5,.5), UDim2.fromScale(.5,.5)
 card.BackgroundColor3, card.BorderSizePixel = Color3.new(), 0
 card.Image, card.AutoButtonColor = "", false
-card.ImageRectSize = Vector2.new(896,504)
-card.ResampleMode = Enum.ResamplerMode.Pixelated
+card.ClipsDescendants = true
 card.Size = UDim2.fromScale(1,1)
 card.Parent = gui
+-- Each texture holds two frames. Crop by proportion even at lower texture quality.
+local buffers = {}
+local front
+for i = 1,8 do
+	local image = Instance.new("ImageLabel")
+	image.Size = UDim2.fromScale(1,2)
+	image.BackgroundTransparency, image.Visible = 1,false
+	image.ResampleMode = Enum.ResamplerMode.Pixelated
+	image.Parent = card
+	buffers[i] = image
+end
 local heading = Instance.new("ImageLabel")
+heading.ZIndex = 2
 heading.BackgroundTransparency, heading.Visible = 1, false
 heading.AnchorPoint = Vector2.new(.5,0)
 heading.Parent = card
 card.Activated:Connect(function() skipped = true end)
 local label = Instance.new("TextLabel")
+label.ZIndex = 3
 label.Size, label.BackgroundTransparency = UDim2.fromScale(1,1), 1
 label.TextColor3, label.Font = Color3.new(1,1,1), Enum.Font.Code
 label.Text, label.Parent = "404   /   click to skip", card
@@ -63,25 +79,44 @@ local function intro()
 		render:Wait()
 	end
 	if count < total or failed or skipped then return end
-	local ready = false
-	task.spawn(function()
-		local urls = {}
-		for i = -2,sheetCount-1 do table.insert(urls,sheets[i]) end
-		ready = pcall(function() game:GetService("ContentProvider"):PreloadAsync(urls,function(_,status)
-			if status ~= Enum.AssetFetchStatus.Success then failed = true end
-		end) end)
-		if not ready then failed = true end
-	end)
-	while not ready and not skipped and not failed and os.clock()<deadline do render:Wait() end
-	if not ready or failed or skipped then return end
-	label.Visible = false
 	heading.Image = sheets[-2]
-	local start = os.clock()
+	local function queue(image,id)
+		if id >= sheetCount then return end
+		image.Image = sheets[id]
+		task.spawn(function()
+			pcall(function() game:GetService("ContentProvider"):PreloadAsync({image}) end)
+		end)
+	end
+	for i,image in buffers do queue(image,i-1) end
+	deadline = os.clock()+10
+	while not (heading.IsLoaded and buffers[1].IsLoaded and buffers[2].IsLoaded) do
+		if skipped or os.clock()>deadline then return end
+		render:Wait()
+	end
+	label.Visible = false
+	local t, last, current = 0, os.clock(), -1
+	local stalled
 	while not skipped do
-		local t = os.clock()-start
-		local n = t >= 7.92 and 191 or math.floor(t*24)
-		card.Image = sheets[math.floor(n/2)]
-		card.ImageRectOffset = Vector2.new(0,504*(n%2))
+		local n = math.min(191,math.floor(t*24))
+		local id = math.floor(n/2)
+		local nextImage = buffers[id%#buffers+1]
+		if not nextImage.IsLoaded then
+			stalled = stalled or os.clock()
+			if os.clock()-stalled > 3 then return end
+			render:Wait()
+			last = os.clock()
+			continue
+		end
+		stalled = nil
+		nextImage.Position = UDim2.fromScale(0,-(n%2))
+		if current ~= id then
+			nextImage.Visible = true
+			if front then
+				front.Visible = false
+				queue(front,current+#buffers)
+			end
+			front,current = nextImage,id
+		end
 		local view = gui.AbsoluteSize
 		local u = math.clamp((t-6.18)/1.74,0,1)
 		local cover = math.max(view.X,view.Y*16/9)
@@ -96,13 +131,17 @@ local function intro()
 			heading.Position = UDim2.new(.5,0,.5,-view.Y/2)
 			heading.ImageTransparency = math.max(1-t/.6,(t-4.43)/.22,0)
 		end
-		if t >= 7.92 then break end
+		if t >= 8 then break end
 		render:Wait()
+		local now = os.clock()
+		t += math.min(now-last,1/15)
+		last = now
 	end
 end
 local ok, problem = pcall(intro)
 if not ok then warn("[404] Town intro skipped",problem) end
 label.Visible = false
+heading.Visible = false
 local opened, window = pcall(UI.new,{
 	tagId = "town", startHome = true, homeArt = sheets[-1],
 	tabs = {
@@ -111,12 +150,12 @@ local opened, window = pcall(UI.new,{
 		{ name = "Controls", toggles = {{"Invert Y",false}}, sliders = {{"Sensitivity",1,100,40,"%"}} },
 	},
 })
-if opened and not skipped and card.Image ~= "" then
+if opened and not skipped and front then
 	local start = os.clock()
 	repeat
 		render:Wait()
 		local a = math.min(1,(os.clock()-start)/.4)
-		card.ImageTransparency, card.BackgroundTransparency = a,a
+		front.ImageTransparency, card.BackgroundTransparency = a,a
 	until a >= 1
 end
 gui:Destroy()
