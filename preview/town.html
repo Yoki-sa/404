@@ -389,7 +389,7 @@ function oval(x,y,a,b,rot,color){
   ctx.beginPath();ctx.ellipse(x,y,a,b,rot,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()
 }
 function caption(str,x,y,size,color=ink){
-  ctx.fillStyle=color;ctx.font='bold '+size+'px monospace';ctx.textAlign='center';ctx.fillText(str,x,y)
+  ctx.fillStyle=color;ctx.font='200 '+size+'px Geist';ctx.textAlign='center';ctx.fillText(str,x,y)
 }
 // Dry ink and paper tooth, generated once. A repeating print texture stays pinned to the lens.
 const grain=document.createElement('canvas');grain.width=grain.height=384;
@@ -402,16 +402,9 @@ for(let i=0;i<noise.data.length;i+=4){
 gc.putImageData(noise,0,0);
 const texture=ctx.createPattern(grain,'repeat');
 function masthead(t){
-  pivot(800,177,-.018,0,6*Math.sin(t*1.6));
-  ctx.translate(810,181);ctx.transform(1,0,-.127,1,0,0);
-  ctx.lineJoin='miter';
-  for(const x of [-300,110]){
-    ctx.save();ctx.translate(x,0);
-    stroke('M133 116V-102H114L8 40V49H181',31);
-    ctx.restore()
-  }
-  stroke('M-14 105 C-118 105 -97 -104 -4 -104 C95 -104 79 105 -14 105Z',33);
-  stroke('M-38 25L25 -30',13);
+  ctx.save();
+  ctx.letterSpacing='-9px';
+  caption('404',804,284+3*Math.sin(t*1.6),300);
   ctx.restore()
 }
 // A small, rubber-stamped building brick below the trajectory.
@@ -424,22 +417,53 @@ function stamp(){
   ctx.save();ctx.translate(660,672);ctx.transform(1,.47,0,1,0,0);caption('404',0,0,17,paper);ctx.restore();
   ctx.restore()
 }
-function target(hit){
-  const bend=smooth(0,.42,hit);
-  pivot(201,749,-.37*bend,-54*bend,98*bend*bend);
-  pivot(285,487,.51-.39*smooth(0,.15,hit),-25*bend,-8*bend);
-  block(206,368,155,146,38);block(250,359,65,19,6);
-  ctx.restore();
-  shape('M121 482L321 495L358 694L260 782L67 707Z');
-  pivot(183,636,.76+.32*bend);
-  block(196,625,335,104,15);ctx.restore();
-  block(187,659,333,107,15);
-  pivot(155,563,-.263+.45*bend);
-  block(115,564,342,125,15);
-  block(404,565,51,123,10,'#faf9f6');
-  block(113,557,268,7,1,paper);
-  ctx.restore();
+// Block rig with separate shoulder, neck and hip pivots. Light falls from upper left.
+const side='#212123',rim='#4a4949',coal='#101011';
+function limb(x,y,len,width,angle,hand,light){
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const h=width/2, end=len-hand;
+  block(-12,-h,len+12,width,10,ink);
+  block(-10,-h+2,end+10,width-20,8,side);
+  shape('M0 '+(-h+3)+'h'+end+'l-12 11H2Z',rim);
+  block(1,-h+16,end-4,width-35,5,coal);
+  block(end-31,-h+1,32,width-2,4,ink);
+  block(end-29,-h+4,5,width-9,2,rim);
+  block(end,-h+4,hand,width-8,8,light?'#a8a7a6':coal);
+  block(end+1,-h+5,hand-2,width-23,5,light?'#faf9f6':'#363638');
+  if(!light)for(let i=0;i<3;i++)block(end+9,-h+19+i*17,hand-9,5,2,ink);
   ctx.restore()
+}
+function target(hit){
+  const bend=smooth(0,.47,hit),snap=smooth(0,.125,hit);
+  pivot(189,776,.24-.65*bend,-45*bend,132*bend*bend);
+  // Far arm, hip and legs.
+  limb(292,600,241,98,.23+.52*bend,50,true);
+  pivot(227,790,-.51+.4*bend);
+  block(184,739,116,281,9);block(194,773,17,210,3,side);ctx.restore();
+  block(78,740,119,263,9);block(93,801,89,132,6,coal);
+  block(76,513,233,270,13);
+  shape('M87 513H276L307 530V751H256L246 546H86Z',side);
+  block(79,744,229,32,4,ink);block(245,746,42,25,3,rim);
+  block(250,750,32,17,2,ink);
+  // High collar and the cylindrical, studded game head.
+  block(149,490,112,59,14);
+  pivot(204,511,.065-.49*snap+.18*bend,-19*snap,-11*snap);
+  block(175,337,68,24,6);oval(209,339,34,6,0,rim);
+  block(121,351,174,166,38);
+  block(128,354,163,147,34,side);
+  block(152,361,142,139,31,coal);
+  stroke('M132 390Q132 360 168 359H251',4,rim);
+  oval(228,416,6,12,0,paper);oval(273,414,5,11,0,paper);
+  stroke('M221 448Q252 480 280 443',5,paper);
+  ctx.restore();
+  shape('M108 505L168 524L277 514L293 551L202 569L106 538Z',ink);
+  stroke('M121 513L184 538L284 524',5,rim);
+  // The near shoulder lifts on impact before the body falls.
+  pivot(135,572,-.32-.58*snap+.76*bend);
+  limb(112,576,326,120,0,59,true);
+  block(132,545,59,47,4,ink);
+  block(139,554,5,28,1,red);caption('404',167,577,18,paper);
+  ctx.restore();ctx.restore()
 }
 function rifle(){
   // Muzzle brake, front post, barrel, gas tube, handguard and iron sights.
@@ -464,33 +488,71 @@ function shooter(shot,t){
   const kick=smooth(0,.068,shot)*(1-smooth(.085,.64,shot));
   const body=smooth(.018,.16,shot)*(1-smooth(.19,.92,shot));
   pivot(1343,910,.078*body,10*body,2*Math.sin(t*2));
-  block(1184,488,263,498,16);
-  block(1191,747,250,27,2,'#141414');
-  block(1308,522,152,56,10);
-  pivot(1292,477,-.205+.05*body,8*body,4*body);
-  block(1215,348,158,158,41);block(1261,339,67,19,5);ctx.restore();
+  // Chest rig, belt, and layered plate carrier.
+  block(1193,483,275,490,13);
+  block(1173,507,256,253,13,coal);
+  block(1403,507,59,261,6,side);
+  block(1184,703,270,56,4,ink);
+  for(let i=0;i<4;i++){
+    const x=1194+i*52;
+    block(x,626,47,103,5,side);block(x+4,644,40,79,3,coal);
+    block(x+4,632,39,17,3,rim);block(x+18,641,10,33,1,ink)
+  }
+  block(1185,762,275,39,5,side);
+  block(1232,767,62,29,4,ink);block(1238,773,49,17,3,rim);
+  block(1349,749,93,87,5,ink);block(1356,755,76,21,3,side);
+  block(1296,804,10,150,3,side);
+  // Helmet follows the cheek weld, not the rifle's much faster muzzle kick.
+  pivot(1292,477,-.15+.09*body,8*body,4*body);
+  block(1211,331,173,180,38);
+  block(1220,413,91,73,10,coal);
+  shape('M1183 390Q1183 294 1286 291Q1392 290 1400 379L1380 405L1210 389Z');
+  shape('M1193 363Q1212 299 1277 301L1333 307L1354 353Z',side);
+  stroke('M1208 341Q1231 304 1287 306',5,rim);
+  block(1169,359,237,29,6);
+  block(1197,365,181,5,2,rim);
+  block(1221,334,61,30,4);
+  block(1229,339,45,5,2,rim);
+  block(1191,387,136,49,12,side);
+  block(1196,392,117,37,9);
+  shape('M1202 395H1287L1278 401H1201Z',paper);
+  shape('M1244 402L1230 420H1216L1231 402Z',rim);
+  block(1323,366,60,93,15,ink);block(1330,374,46,75,14,side);
+  block(1338,386,30,49,9,coal);
+  stroke('M1353 447L1325 478H1270',7,side);
+  block(1255,472,28,13,4,rim);
+  ctx.restore();
   pivot(1294,484,.153*kick,26*kick,-3*kick);
+  // Foregrip in the support hand, near hand behind the trigger.
+  limb(1256,595,271,84,Math.PI+.43-.05*kick,58,false);
   rifle();
-  pivot(1284,559,.36-.05*kick);
-  block(979,562,345,123,14);block(981,560,58,4,1,paper);ctx.restore();
-  pivot(1370,560,.24);
-  block(1127,503,279,125,16);ctx.restore();
-  // Leave the thumb and the top of the receiver visible against the sleeve.
-  stroke('M1129 505L1195 522',3,'#6b6967');
+  block(1044,430,59,18,3,side);
+  block(1048,434,43,4,1,rim);
+  block(1098,398,47,23,4);
+  block(1106,402,26,11,2,rim);
+  limb(1420,578,276,106,Math.PI+.25,58,false);
+  pivot(1375,564,.25);
+  block(1330,530,83,55,5,ink);
+  block(1341,541,7,31,1,red);caption('404',1378,566,23,paper);
+  ctx.restore();
+  muzzle(shot);
   ctx.restore();ctx.restore()
 }
 const spray=Array.from({length:450},(_,i)=>{
   const a=random()*Math.PI*2, speed=60+random()**2*890;
   return {a,dx:Math.cos(a)*speed-225,dy:Math.sin(a)*speed*.72-56,r:random()**4*13+1,lag:random()*.12}
 });
-function fire(shot,hit){
+function muzzle(shot){
   if(shot<0)return;
   if(shot<.135){
     ctx.save();ctx.globalAlpha=1-smooth(.035,.135,shot);
-    pivot(845,463,.15*smooth(0,.068,shot),26*smooth(0,.068,shot),-67*smooth(0,.068,shot));
+    ctx.translate(-4,0);
     shape('M845 455L784 421L795 447L651 433L763 465L715 496L794 477L774 511L846 470Z',red);
-    shape('M842 459L745 452L819 469L844 466Z','#fff');ctx.restore();ctx.restore()
+    shape('M842 459L745 452L819 469L844 466Z','#fff');ctx.restore()
   }
+}
+function fire(shot,hit){
+  if(shot<0)return;
   if(shot<.85){
     const u=shot/.85;
     pivot(1134,421,u*8,211*u,-205*Math.sin(u*Math.PI));
