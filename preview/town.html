@@ -417,53 +417,22 @@ function stamp(){
   ctx.save();ctx.translate(660,672);ctx.transform(1,.47,0,1,0,0);caption('404',0,0,17,paper);ctx.restore();
   ctx.restore()
 }
-// Block rig with separate shoulder, neck and hip pivots. Light falls from upper left.
-const side='#212123',rim='#4a4949',coal='#101011';
-function limb(x,y,len,width,angle,hand,light){
-  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
-  const h=width/2, end=len-hand;
-  block(-12,-h,len+12,width,10,ink);
-  block(-10,-h+2,end+10,width-20,8,side);
-  shape('M0 '+(-h+3)+'h'+end+'l-12 11H2Z',rim);
-  block(1,-h+16,end-4,width-35,5,coal);
-  block(end-31,-h+1,32,width-2,4,ink);
-  block(end-29,-h+4,5,width-9,2,rim);
-  block(end,-h+4,hand,width-8,8,light?'#a8a7a6':coal);
-  block(end+1,-h+5,hand-2,width-23,5,light?'#faf9f6':'#363638');
-  if(!light)for(let i=0;i<3;i++)block(end+9,-h+19+i*17,hand-9,5,2,ink);
-  ctx.restore()
-}
 function target(hit){
-  const bend=smooth(0,.47,hit),snap=smooth(0,.125,hit);
-  pivot(189,776,.24-.65*bend,-45*bend,132*bend*bend);
-  // Far arm, hip and legs.
-  limb(292,600,241,98,.23+.52*bend,50,true);
-  pivot(227,790,-.51+.4*bend);
-  block(184,739,116,281,9);block(194,773,17,210,3,side);ctx.restore();
-  block(78,740,119,263,9);block(93,801,89,132,6,coal);
-  block(76,513,233,270,13);
-  shape('M87 513H276L307 530V751H256L246 546H86Z',side);
-  block(79,744,229,32,4,ink);block(245,746,42,25,3,rim);
-  block(250,750,32,17,2,ink);
-  // High collar and the cylindrical, studded game head.
-  block(149,490,112,59,14);
-  pivot(204,511,.065-.49*snap+.18*bend,-19*snap,-11*snap);
-  block(175,337,68,24,6);oval(209,339,34,6,0,rim);
-  block(121,351,174,166,38);
-  block(128,354,163,147,34,side);
-  block(152,361,142,139,31,coal);
-  stroke('M132 390Q132 360 168 359H251',4,rim);
-  oval(228,416,6,12,0,paper);oval(273,414,5,11,0,paper);
-  stroke('M221 448Q252 480 280 443',5,paper);
+  const bend=smooth(0,.42,hit);
+  pivot(201,749,-.49*bend,-54*bend,98*bend*bend);
+  pivot(285,487,.51-.39*smooth(0,.15,hit),-25*bend,-8*bend);
+  block(206,368,155,146,38);block(250,359,65,19,6);
   ctx.restore();
-  shape('M108 505L168 524L277 514L293 551L202 569L106 538Z',ink);
-  stroke('M121 513L184 538L284 524',5,rim);
-  // The near shoulder lifts on impact before the body falls.
-  pivot(135,572,-.32-.58*snap+.76*bend);
-  limb(112,576,326,120,0,59,true);
-  block(132,545,59,47,4,ink);
-  block(139,554,5,28,1,red);caption('404',167,577,18,paper);
-  ctx.restore();ctx.restore()
+  shape('M121 482L321 495L358 694L260 782L67 707Z');
+  pivot(183,636,.76+.32*bend);
+  block(196,625,335,104,15);ctx.restore();
+  block(187,659,333,107,15);
+  pivot(155,563,-.263+.45*bend-.22*smooth(0,.13,hit));
+  block(115,564,342,125,15);
+  block(404,565,51,123,10,'#faf9f6');
+  block(113,557,268,7,1,paper);
+  ctx.restore();
+  ctx.restore()
 }
 function rifle(){
   // Muzzle brake, front post, barrel, gas tube, handguard and iron sights.
@@ -485,91 +454,87 @@ function rifle(){
   stroke('M1151 478Q1153 500 1172 486',5,paper);
 }
 function shooter(shot,t){
-  const kick=smooth(0,.068,shot)*(1-smooth(.085,.64,shot));
-  const body=smooth(.018,.16,shot)*(1-smooth(.19,.92,shot));
-  pivot(1343,910,.078*body,10*body,2*Math.sin(t*2));
-  // Chest rig, belt, and layered plate carrier.
-  block(1193,483,275,490,13);
-  block(1173,507,256,253,13,coal);
-  block(1403,507,59,261,6,side);
-  block(1184,703,270,56,4,ink);
-  for(let i=0;i<4;i++){
-    const x=1194+i*52;
-    block(x,626,47,103,5,side);block(x+4,644,40,79,3,coal);
-    block(x+4,632,39,17,3,rim);block(x+18,641,10,33,1,ink)
-  }
-  block(1185,762,275,39,5,side);
-  block(1232,767,62,29,4,ink);block(1238,773,49,17,3,rim);
-  block(1349,749,93,87,5,ink);block(1356,755,76,21,3,side);
-  block(1296,804,10,150,3,side);
-  // Helmet follows the cheek weld, not the rifle's much faster muzzle kick.
-  pivot(1292,477,-.15+.09*body,8*body,4*body);
-  block(1211,331,173,180,38);
-  block(1220,413,91,73,10,coal);
-  shape('M1183 390Q1183 294 1286 291Q1392 290 1400 379L1380 405L1210 389Z');
-  shape('M1193 363Q1212 299 1277 301L1333 307L1354 353Z',side);
-  stroke('M1208 341Q1231 304 1287 306',5,rim);
-  block(1169,359,237,29,6);
-  block(1197,365,181,5,2,rim);
-  block(1221,334,61,30,4);
-  block(1229,339,45,5,2,rim);
-  block(1191,387,136,49,12,side);
-  block(1196,392,117,37,9);
-  shape('M1202 395H1287L1278 401H1201Z',paper);
-  shape('M1244 402L1230 420H1216L1231 402Z',rim);
-  block(1323,366,60,93,15,ink);block(1330,374,46,75,14,side);
-  block(1338,386,30,49,9,coal);
-  stroke('M1353 447L1325 478H1270',7,side);
-  block(1255,472,28,13,4,rim);
-  ctx.restore();
-  pivot(1294,484,.153*kick,26*kick,-3*kick);
-  // Foregrip in the support hand, near hand behind the trigger.
-  limb(1256,595,271,84,Math.PI+.43-.05*kick,58,false);
+  const kick=smooth(.029,.124,shot)*(1-smooth(.14,.75,shot));
+  const body=smooth(.047,.19,shot)*(1-smooth(.22,.95,shot));
+  pivot(1343,910,.078*body,10*body,2*Math.sin((t-.96)*2));
+  block(1184,488,263,498,16);
+  block(1191,747,250,27,2,'#141414');
+  block(1308,522,152,56,10);
+  pivot(1292,477,-.205+.05*body,8*body,4*body);
+  block(1215,348,158,158,41);block(1261,339,67,19,5);ctx.restore();
+  // The bore points through the contact point until the projectile clears it.
+  pivot(1294,484,aim+.147*kick,24*kick,30-3*kick);
   rifle();
-  block(1044,430,59,18,3,side);
-  block(1048,434,43,4,1,rim);
-  block(1098,398,47,23,4);
-  block(1106,402,26,11,2,rim);
-  limb(1420,578,276,106,Math.PI+.25,58,false);
-  pivot(1375,564,.25);
-  block(1330,530,83,55,5,ink);
-  block(1341,541,7,31,1,red);caption('404',1378,566,23,paper);
-  ctx.restore();
   muzzle(shot);
+  pivot(1284,559,.36-.05*kick);
+  block(979,562,345,123,14);block(981,560,58,4,1,paper);ctx.restore();
+  pivot(1370,560,.24);
+  block(1127,503,279,125,16);ctx.restore();
+  // Leave the thumb and the top of the receiver visible against the sleeve.
+  stroke('M1129 505L1195 522',3,'#6b6967');
   ctx.restore();ctx.restore()
 }
 const spray=Array.from({length:450},(_,i)=>{
   const a=random()*Math.PI*2, speed=60+random()**2*890;
   return {a,dx:Math.cos(a)*speed-225,dy:Math.sin(a)*speed*.72-56,r:random()**4*13+1,lag:random()*.12}
 });
-function muzzle(shot){
-  if(shot<0)return;
-  if(shot<.135){
-    ctx.save();ctx.globalAlpha=1-smooth(.035,.135,shot);
-    ctx.translate(-4,0);
-    shape('M845 455L784 421L795 447L651 433L763 465L715 496L794 477L774 511L846 470Z',red);
-    shape('M842 459L745 452L819 469L844 466Z','#fff');ctx.restore()
+const flight=.65, contactX=382, contactY=434, aim=Math.atan2(464-contactY,840-contactX);
+function muzzle(t){
+  if(t<0 || t>.16)return;
+  ctx.save();ctx.translate(840,464);
+  const fade=1-smooth(.025,.16,t);
+  ctx.globalAlpha=fade;
+  ctx.scale(.4+.65*fade,.7+.3*fade);
+  shape('M1 -6L-28 -11L-73 -37L-52 -12L-167 -7L-89 0L-122 14L-50 9L-81 35L-22 11L1 6Z',red);
+  shape('M1 -4L-30 -6L-49 -14L-41 -4L-119 -3L-42 5L-53 12L1 4Z','#fff');
+  for(let i=0;i<16;i++){
+    const x=-(32+i*7)*(1+t*6),y=Math.sin(i*31)*(10+i*2)*(1+t*7);
+    oval(x,y,1+i%5,.7,Math.atan2(y,x),red)
   }
+  ctx.restore()
+}
+// A quick departure and arrival with a slower middle exposure.
+function travel(shot){
+  const u=sat(shot/flight);
+  return .48*u+.26*(1-(1-u)**5+u**5)
+}
+function roundInFlight(shot){
+  const path=travel(shot),x=840-(840-contactX)*path;
+  ctx.save();ctx.translate(x,464-(464-contactY)*path);ctx.rotate(aim);
+  // Constrain the wake to the distance already travelled.
+  const length=Math.min(245,path*Math.hypot(840-contactX,464-contactY));
+  ctx.beginPath();ctx.rect(-4,-48,length+4,96);ctx.clip();
+  const wake=ctx.createLinearGradient(15,0,247,0);
+  wake.addColorStop(0,'#b10c12dc');wake.addColorStop(.4,'#b10c124d');wake.addColorStop(1,'#b10c1200');
+  shape('M32 -2L247 0L32 2Z',wake);
+  for(let i=0;i<17;i++){
+    const side=i%2?1:-1, speed=(i*37+shot*620)%173;
+    const y=side*(4+i%6+speed*.04),a=23+speed;
+    ctx.globalAlpha=(1-speed/173)*.52;
+    oval(a,y,3+i%5*3.6,.53,side*.035,i%3?ink:red);
+  }
+  ctx.globalAlpha=1;
+  // Tapered ogive, polished shoulder and dark boat-tail, drawn in the print palette.
+  const jacket=ctx.createLinearGradient(0,-6,0,6);
+  for(const [p,color] of [[0,'#111'],[.14,'#3e3c3b'],[.22,'#f1ece4'],[.31,'#93908c'],[.48,'#262423'],[.82,'#060606'],[1,'#77736e']])jacket.addColorStop(p,color);
+  const profile='M0 0Q11 -5.6 23 -6H40L46 -4.6V4.6L40 6H23Q11 5.6 0 0Z';
+  shape(profile,jacket);stroke(profile,1.1,ink);
+  shape('M0 0Q5 -3 11 -4L10 4Q5 3 0 0Z',red);
+  block(34,-6,2,12,0,ink);block(37,-6,1,12,0,'#969390');
+  ctx.restore()
 }
 function fire(shot,hit){
   if(shot<0)return;
-  if(shot<.85){
-    const u=shot/.85;
-    pivot(1134,421,u*8,211*u,-205*Math.sin(u*Math.PI));
-    block(1120,413,26,10,2,red);block(1143,412,4,12);ctx.restore()
+  if(shot<.87){
+    const u=shot/.87;
+    pivot(1134,444,u*10,221*u,-189*Math.sin(u*Math.PI)+94*u*u);
+    block(1120,439,26,10,2);block(1121,441,23,2,0,'#93908c');block(1144,438,3,12);ctx.restore()
   }
-  if(hit<0){
-    const x=845-500*(shot/.46);
-    pivot(x,464+(x-845)*.069,.069);
-    ctx.translate(x,464+(x-845)*.069);
-    const tail=ctx.createLinearGradient(0,0,196,0);
-    tail.addColorStop(0,red);tail.addColorStop(1,'#ca101800');
-    block(18,-3,197,6,0,tail);
-    shape('M-2 0Q7 -8 19 -7H33V7H19Q7 8 -2 0Z');block(26,-7,4,14,0,red);ctx.restore()
-  }else{
+  if(hit<0)roundInFlight(shot);
+  else{
     for(const p of spray){
       const u=Math.max(0,hit-p.lag),f=1-Math.exp(-u*3.6);
-      if(u>0)oval(316+p.dx*f,430+p.dy*f+u*u*312,p.r*(1+2*Math.exp(-u*8)),p.r*.72,p.a,red)
+      if(u>0)oval(contactX+p.dx*f,contactY+p.dy*f+u*u*312,p.r*(1+2*Math.exp(-u*8)),p.r*.72,p.a,red)
     }
   }
 }
@@ -597,15 +562,18 @@ function lens(t){
   ctx.globalCompositeOperation='source-over'
 }
 function scene(t){
-  const shot=t-1.15,hit=shot-.46;
+  const shot=t-.96,hit=shot-flight;
   ctx.setTransform(film.width/1600,0,0,film.height/900,0,0);
   block(0,0,1600,900,0,paper);
+  masthead(t);
   ctx.save();
   const shock=hit<0?0:Math.exp(-hit*11);
-  const zoom=1+.028*smooth(0,1.15,t)+.13*smooth(0,.46,shot)+.33*smooth(0,.97,hit);
+  const track=smooth(-.06,.36,shot),focus=track*(1-smooth(.4,1.03,shot));
+  const zoom=1+.035*smooth(0,.96,t)+.75*focus+.45*smooth(.38,1.21,shot);
   ctx.translate(800+Math.sin(hit*75)*shock*24,450+Math.cos(hit*93)*shock*14);
-  ctx.scale(zoom,zoom);ctx.translate(-800+190*smooth(0,.5,shot),-450);
-  masthead(t);stamp();target(hit);shooter(shot,t);fire(shot,hit);
+  ctx.scale(zoom,zoom);
+  ctx.translate(-800+track*(89+172*travel(shot)),-450+focus*9);
+  stamp();target(hit);shooter(shot,t);fire(shot,hit);
   ctx.restore();
   ctx.fillStyle=texture;ctx.fillRect(0,0,1600,900);
   if(hit>0){
