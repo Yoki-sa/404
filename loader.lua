@@ -11,6 +11,7 @@ local REPO = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
 -- by every place in a game); placeIds (game.PlaceId) are a fallback.
 --   example = { game = "Some Game", gameIds = { 123 }, placeIds = { 456 } },
 local GAMES = {
+	town = { game = "town", gameIds = { 1718755273 }, placeIds = { 4991214437 } },
 	demo = { game = "the window on its own" },
 	tap = { game = "Tap Simulator REBORN", gameIds = { 10629695169 }, placeIds = { 72858262610964 } },
 }
