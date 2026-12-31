@@ -2,10 +2,11 @@
 local repo = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
-if core:FindFirstChild(introName) then return end
+if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
 local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
 if core:FindFirstChild(introName) then return end
 local render = game:GetService("RunService").RenderStepped
+local content = game:GetService("ContentProvider")
 local cache = "404/town-v2"
 local sheetCount = 96
 local total = sheetCount + 2
@@ -29,7 +30,9 @@ local front
 for i = 1,8 do
 	local image = Instance.new("ImageLabel")
 	image.Size = UDim2.fromScale(1,2)
-	image.BackgroundTransparency, image.Visible = 1,false
+	image.BackgroundTransparency = 1
+	-- Stay (almost invisibly) rendered so Roblox actually loads the texture.
+	image.ImageTransparency, image.ZIndex = .999, 0
 	image.ResampleMode = Enum.ResamplerMode.Pixelated
 	image.Parent = card
 	buffers[i] = image
@@ -58,19 +61,30 @@ local function asset(id)
 	return getcustomasset(file)
 end
 
+local function preload(image)
+	task.spawn(function()
+		pcall(function() content:PreloadAsync({image}) end)
+	end)
+end
+
 local function intro()
 	for _, folder in {"404",cache} do
 		if not isfolder(folder) then makefolder(folder) end
 	end
 	local nextId, count, failed = -2, 0, false
-	local deadline = os.clock()+60
+	local deadline = os.clock()+240
 	for _ = 1,6 do
 		task.spawn(function()
 			while nextId < sheetCount and not skipped and not failed and os.clock()<deadline do
 				local i = nextId
 				nextId += 1
 				local ok, url = pcall(asset, i == -2 and "heading" or i == -1 and "home" or i)
-				if ok then sheets[i] = url else failed = true end
+				if ok then
+					sheets[i] = url
+				else
+					failed = true
+					warn("[404] asset failed", i, url)
+				end
 				count += 1
 			end
 		end)
@@ -79,21 +93,25 @@ local function intro()
 		label.Text = ("404    %02d / %d    click to skip"):format(count,total)
 		render:Wait()
 	end
-	if count < total or failed or skipped then return end
+	if count < total or failed or skipped then
+		warn("[404] download stopped", count, total, "failed:", failed, "skipped:", skipped)
+		return
+	end
 	heading.Image = sheets[-2]
+	preload(heading)
 	local function queue(image,id)
 		if id >= sheetCount then return end
 		image.Image = sheets[id]
-		task.spawn(function()
-			pcall(function() game:GetService("ContentProvider"):PreloadAsync({image}) end)
-		end)
+		preload(image)
 	end
 	for i,image in buffers do queue(image,i-1) end
-	deadline = os.clock()+10
-	while not (heading.IsLoaded and buffers[1].IsLoaded and buffers[2].IsLoaded) do
-		if skipped or os.clock()>deadline then return end
+	-- Give the first frames a moment, then play even if IsLoaded never turns true.
+	deadline = os.clock()+3
+	while not (heading.IsLoaded and buffers[1].IsLoaded) and os.clock()<deadline do
+		if skipped then return end
 		render:Wait()
 	end
+	warn("[404] starting playback, loaded:", heading.IsLoaded, buffers[1].IsLoaded)
 	label.Visible = false
 	local t, last, current = 0, os.clock(), -1
 	local stalled
@@ -101,9 +119,8 @@ local function intro()
 		local n = math.min(191,math.floor(t*24))
 		local id = math.floor(n/2)
 		local nextImage = buffers[id%#buffers+1]
-		if not nextImage.IsLoaded then
+		if current ~= id and not nextImage.IsLoaded and os.clock()-(stalled or os.clock()) < .25 then
 			stalled = stalled or os.clock()
-			if os.clock()-stalled > 3 then return end
 			render:Wait()
 			last = os.clock()
 			continue
@@ -111,9 +128,9 @@ local function intro()
 		stalled = nil
 		nextImage.Position = UDim2.fromScale(0,-(n%2))
 		if current ~= id then
-			nextImage.Visible = true
+			nextImage.ImageTransparency, nextImage.ZIndex = 0, 1
 			if front then
-				front.Visible = false
+				front.ImageTransparency, front.ZIndex = .999, 0
 				queue(front,current+#buffers)
 			end
 			front,current = nextImage,id
