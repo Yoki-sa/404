@@ -1,0 +1,55 @@
+// NODE_PATH should include playwright-core. Run node tools/town.cjs with Chrome installed.
+const fs=require('fs'),path=require('path'),{chromium}=require('playwright-core')
+const root=path.join(__dirname,'..'),out=path.join(root,'assets/town')
+fs.mkdirSync(out,{recursive:true})
+async function exportArt(){
+  const browser=await chromium.launch({channel:'chrome',args:['--enable-unsafe-swiftshader','--disable-background-networking']})
+  try{
+    const p=await browser.newPage({viewport:{width:640,height:360}})
+    p.on('pageerror',e=>console.error(e))
+    const html=fs.readFileSync(path.join(root,'preview/town.html'),'utf8')
+      .replace('antialias:false, alpha:false','antialias:false, alpha:false, preserveDrawingBuffer:true')
+      .replaceAll('requestAnimationFrame(frame);','window.renderField=frame;')
+      .replace(/document.fonts.load\('200 213px Geist'\).*/, 'Object.assign(window,{field,film,ctx,homePlate,$});window.drawAt=t=>{start=0;introFrame(t*1000);renderField(100+t*1000)}')
+      .replace('if(freeze===null)requestAnimationFrame(introFrame)','')
+    await p.route('http://localhost/town',r=>r.fulfill({contentType:'text/html',body:html}))
+    await p.goto('http://localhost/town')
+    await p.evaluate(async()=>{
+      await document.fonts.load('200 213px Geist')
+      await document.fonts.ready
+      if(!field.ok||$('field').width!==512)throw Error([field.ok,$('field').width,innerWidth,innerHeight].join(','))
+    })
+    const save=(file,url)=>fs.writeFileSync(path.join(out,file+'.png'),Buffer.from(url.split(',')[1],'base64'))
+    for(let i=0;i<32;i++){
+      save(i,await p.evaluate(i=>{
+        const sheet=document.createElement('canvas')
+        sheet.width=1024;sheet.height=864
+        const pen=sheet.getContext('2d')
+        for(let j=0;j<6;j++){
+          drawAt(Math.min(7.90,(6*i+j)/24))
+          pen.drawImage($('field'),512*(j%2),288*Math.floor(j/2))
+        }
+        return sheet.toDataURL()
+      },i))
+    }
+    save('home',await p.evaluate(()=>{
+      film.width=1024;film.height=576;homePlate()
+      const a=ctx.getImageData(0,0,1024,576).data
+      const inside=(x,y)=>x>=0&&y>=0&&x<1024&&y<576&&a[4*(y*1024+x)+3]>127
+      ctx.resetTransform();ctx.clearRect(0,0,1024,576)
+      for(let y=2;y<576;y+=4)for(let x=2;x<1024;x+=4){
+        const noise=((x*37+y*113+x*y*7)%997)/997
+        if(inside(x,y)){ctx.fillStyle='#000';ctx.fillRect(x-2,y-2,4,4);continue}
+        let dist=4
+        for(const r of [24,12,4]){
+          if(inside(x+r,y)||inside(x-r,y)||inside(x,y+r)||inside(x,y-r))dist=r/8
+        }
+        if(dist===4||noise>1/dist)continue
+        ctx.fillStyle='rgba(255,255,255,'+Math.min(.96,.84/dist)+')'
+        ctx.beginPath();ctx.arc(x,y,dist<1?1.4:1,0,Math.PI*2);ctx.fill()
+      }
+      return film.toDataURL()
+    }))
+  }finally{await browser.close()}
+}
+exportArt().catch(e=>{console.error(e);process.exitCode=1})

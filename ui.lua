@@ -182,6 +182,10 @@ function UI.new(def)
 	local shield = hit(box, 1)                                    -- keeps clicks out of the game, and frees a locked mouse
 	shield.Size, shield.Modal = UDim2.fromScale(1, 1), true
 	local fogL, gateL, panelL, topL, dotL, overL = layer(2), layer(4), layer(5), layer(6), layer(7), layer(8)
+	local homeArt = def.homeArt and new("ImageLabel", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
+		Image = def.homeArt, ZIndex = 3,
+	}, fogL)
 	local grab = hit(box, 3)
 	hits = {}
 
@@ -736,14 +740,21 @@ function UI.new(def)
 			gate.all[1].TextTransparency, gate.all[2].TextTransparency, gate.all[3].BackgroundTransparency = 1 - gate.a, 1 - gate.a, 1 - gate.a
 		end, function() for _, o in gate.all do o.Visible = to == 1 end end)
 	end
-	function gate.enter()
+	function gate.enter(fromIntro)
 		if mode ~= "gate" then return end
 		local x, y = mouse()
 		mode, goal.live, goal.home = "home", 1, 1
-		fadeGate(0); showMarks(1)
+		if fromIntro == true then
+			gate.hit.Visible, gate.a = false, 0
+			for _, o in gate.all do o.Visible = false end
+			x, y = W / 2, H / 2
+		else
+			fadeGate(0)
+		end
+		showMarks(1)
 		title.e, title.on = 0, true
 		drawTitle(); drawTabs()
-		play(homeParts(), x, y, true, 0.45, 1, 2.5, function() showHome(true) end)
+		play(homeParts(), x, y, fromIntro ~= true, fromIntro == true and 0 or 0.45, 1, fromIntro == true and 1.35 or 2.5, function() showHome(true) end)
 		run.first = true
 		title.hit.Visible = false
 		for _, t in tabs.list do t.hit.Visible = false end
@@ -1398,7 +1409,9 @@ function UI.new(def)
 
 	win.draw = D
 	fit()
+	if def.startHome then gate.enter(true) end
 	on(RunService.RenderStepped, function(dt)
+		if homeArt then homeArt.Visible = mode == "home" end
 		dt = min(dt, 0.05)
 		for key, a in table.clone(anims) do
 			if anims[key] ~= a then continue end
