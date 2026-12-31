@@ -48,7 +48,8 @@ label.Text, label.Parent = "404   /   click to skip", card
 
 local function asset(id)
 	local name = tostring(id) .. ".png"
-	local file = cache .. "/" .. name
+	local revised = type(id) == "number" and id >= 65 and id <= 86
+	local file = cache .. "/" .. (revised and "word-" or "") .. name
 	if not isfile(file) then
 		local bytes = game:HttpGet(repo .. "assets/town/" .. name)
 		assert(bytes:sub(1,8) == "\137PNG\r\n\26\n" and bytes:sub(-8,-5) == "IEND", "Incomplete town asset")
