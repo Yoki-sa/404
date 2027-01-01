@@ -61,7 +61,7 @@ local function files(staged)
 		acc = acc == "" and part or acc .. "/" .. part
 		if not isfolder(acc) then makefolder(acc) end
 	end
-	local left, bad = 0, nil
+	local left, bad, completed = 0, nil, 0
 	for _, n in names do
 		if not isfile(DIR .. "/" .. n) then
 			left += 1
@@ -74,16 +74,24 @@ local function files(staged)
 					bad = n
 				end
 				left -= 1
+				completed += 1
+				if staged then staged.progress = .12 + .18*completed/#names end
 			end)
+		else
+			completed += 1
 		end
 	end
 	local since = os.clock()
 	while left > 0 and os.clock() - since < 30 do task.wait() end
 	if bad or left > 0 then error("[404] couldn't download " .. (bad or "the window's files") .. ", run the script again", 0) end
+	if staged then staged.progress = .30 end
 
 	-- Register files in small batches. Only the current dot size needs a mask.
 	local function pause()
-		if staged then RunService.Heartbeat:Wait() end
+		if staged then
+			staged.progress = math.min(.43, staged.progress + .013)
+			RunService.Heartbeat:Wait()
+		end
 	end
 	local function font(name, file)
 		pause()
@@ -150,6 +158,7 @@ function UI.new(def)
 	local slot = "Window404" .. (def.slot or "")
 	if env[slot] then pcall(env[slot].unload, env[slot], true) end
 	local A = files(def.signalIntro)
+	if def.signalIntro then def.signalIntro.progress = .44 end
 	local win = { alive = true, open = true }
 	env[slot] = win
 	local all = env.Windows404 or {}
@@ -389,6 +398,7 @@ function UI.new(def)
 			if warming then
 				for first = 1, n, 160 do
 					drift(first, min(first + 159, n))
+					def.signalIntro.progress = .48 + .10*min(first+159,n)/n
 					RunService.Heartbeat:Wait()
 				end
 			else
@@ -398,6 +408,7 @@ function UI.new(def)
 			for j = 1, max(#tiles, cols * rows) do
 				if warming then
 					if batch >= 64 or (batch%8 == 0 and os.clock()-since >= .0015) then
+						def.signalIntro.progress = .58 + .20*(j-1)/(cols*rows)
 						RunService.Heartbeat:Wait()
 						batch, since = 0, os.clock()
 					end
@@ -486,7 +497,10 @@ function UI.new(def)
 			end
 			local j, w1 = 0, cols + 1
 			for r = 0, rows - 1 do
-				if initial and r > 0 and r % 3 == 0 then RunService.Heartbeat:Wait() end
+				if initial and r > 0 and r % 3 == 0 then
+					def.signalIntro.progress = .78 + .10*r/rows
+					RunService.Heartbeat:Wait()
+				end
 				local i = r * w1
 				for _ = 1, cols do
 					i += 1; j += 1
@@ -1499,8 +1513,6 @@ function UI.new(def)
 		local ok, err = pcall(function()
 			local source = def.tagRevision and ("https://raw.githubusercontent.com/Yoki-sa/404/" .. def.tagRevision .. "/") or REPO
 			local code = game:HttpGet(source .. "tags.lua")
-			-- Allow the download to overlap Signal. Build plates and connect only after the transition.
-			while handoff and win.alive do RunService.Heartbeat:Wait() end
 			if not win.alive then return end
 			local module, problem = loadstring(code, "@404/tags.lua")
 			assert(module, problem)
@@ -1511,6 +1523,12 @@ function UI.new(def)
 			state.Tags = fresh(byName.Tags)
 		end)
 		if not ok then warn("[404] Tags unavailable: " .. tostring(err)) end
+		if def.signalIntro then def.signalIntro.tagsReady = true end
+	end
+	if handoff then
+		handoff.progress = .89
+		handoff.textures = { A.img.dots, A.img.fog, A.img.title, A.img.cursor, A.mask(C) }
+		handoff.tagsReady = def.tagId == false or byName.Tags ~= nil
 	end
 	if def.tagId ~= false and not byName.Tags then
 		if handoff then task.spawn(loadTags) else loadTags() end
