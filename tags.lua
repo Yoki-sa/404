@@ -10,7 +10,8 @@ for i, hex in {"FFFFFF","82ACFF","64E3E7","85EDAC","FFD479","FF9966","FF83BE","B
 end
 local options = {
 	{"Title", "404 USER", "OFFLINE", "NOT FOUND", "LOST"},
-	{"Primary"}, {"Secondary"},
+	{"Layout", "Badge", "Center", "Name first", "Slim"},
+	{"Detail", "Dots", "Corners", "Bar", "Plain"},
 	{"Shape", "Sharp", "Round", "Pill"},
 	{"Fill", "Dark", "Tint", "Glass", "Fade"},
 	{"Icon", "None", "404", "Plus"},
@@ -29,70 +30,135 @@ local function make(class, parent, props)
 	return obj
 end
 
--- Sample the same glyph masks as the window into a four-pixel dot grid.
-local function card(parent, A, player, s, instant, scale)
+-- The two legacy palette digits now carry layout and trim. The exact colours
+-- already travel in the last twelve characters of the v2 style.
+local function normalize(s)
+	if s[2]>4 or s[3]>4 then s[2],s[3]=1,1 end
+	return s
+end
+
+local function card(parent,A,player,s,instant,scale)
 	local a,b=Color3.fromHex(s[15]),Color3.fromHex(s[16])
+	if s[9]==1 then b=a end
 	local speed=({.65,1,1.55})[s[13]]
-	local opacity=({.4,.65,.85,1})[s[12]]
+	local opacity=({.4,.65,.85,1})[s[12]]*(s[5]==3 and .58 or 1)
 	local angle=(s[14]-1)*45
-	if s[9] == 1 then b = a end
-	local title = ({"", "404  /  ", "+  "})[s[6]] .. options[1][s[1]+1]
-	local name = "@" .. player.Name
-	local root = make("Frame", parent, {Size=offset(208,60), BackgroundTransparency=1, BorderSizePixel=0,
-		Position=UDim2.fromScale(.5,.5), AnchorPoint=Vector2.new(.5,.5)})
+	local layout,trim=s[2],s[3]
+	local centered,compact=layout==2,layout==4
+	local name="@"..player.Name
+	local title=options[1][s[1]+1]
+	local first,second=title,name
+	if layout==3 or compact then first,second=name,title end
+	local font=({A.sans,Font.fromEnum(Enum.Font.GothamBold),Font.fromEnum(Enum.Font.Code),Font.fromEnum(Enum.Font.RobotoMono)})[s[7]]
+	local icon=({"","404","+"})[s[6]]
+	local mark=icon~="" and (icon=="404" and 44 or 26) or 0
+	local pad=s[4]==3 and 19 or 14
+	local H=compact and 34 or 52
+	local W=math.clamp(math.max(#name*8,#title*9)+mark+2*pad+6,compact and 132 or 172,226)
+	local root=make("Frame",parent,{Size=offset(W,H),BackgroundTransparency=1,BorderSizePixel=0,
+		Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5)})
 	make("UIScale",root,{Scale=(scale or 1)*({.83,1,1.17})[s[11]]})
-	local tile = make("Frame",root,{Size=offset(196,48),Position=offset(6,6),BorderSizePixel=0,
-		BackgroundColor3=s[5]==2 and a:Lerp(Color3.new(),.83) or Color3.fromRGB(15,15,17)})
-	make("UICorner",tile,{CornerRadius=UDim.new(0,({2,9,24})[s[4]])})
-	local edge = make("UIStroke",tile,{Color=white,Thickness=1.4})
+	local tile=make("Frame",root,{Size=UDim2.fromScale(1,1),BorderSizePixel=0,
+		BackgroundColor3=s[5]==2 and a:Lerp(Color3.new(),.85) or Color3.fromRGB(10,10,10)})
+	local radius=({2,9,H/2})[s[4]]
+	make("UICorner",tile,{CornerRadius=UDim.new(0,radius)})
+	local edge=make("UIStroke",tile,{Color=white,Thickness=1})
 	local glow
-	if s[10]==2 then glow=make("UIStroke",tile,{Thickness=5,Color=a}) end
-	if s[5]==4 then make("UIGradient",tile,{Transparency=NumberSequence.new(0,.65)}) end
-	local function line(str,y,font,size,color)
-		return make("TextLabel",tile,{Position=offset(16,y),Size=offset(164,18),BackgroundTransparency=1,
-			Text=str,TextSize=size,FontFace=font,TextColor3=color,TextXAlignment=Enum.TextXAlignment.Left,
-			TextTruncate=Enum.TextTruncate.AtEnd})
+	if s[10]==2 then
+		local aura=make("Frame",root,{Size=UDim2.fromScale(1,1),BackgroundTransparency=1})
+		make("UICorner",aura,{CornerRadius=UDim.new(0,radius)})
+		glow=make("UIStroke",aura,{Thickness=4,Color=a})
 	end
-	local heading = line(title,6,({A.sans,Font.fromEnum(Enum.Font.GothamBold),Font.fromEnum(Enum.Font.Code),Font.fromEnum(Enum.Font.RobotoMono)})[s[7]],14,white)
-	local sub = line(name,24,A.sans,13,Color3.fromRGB(187,187,192))
-	local gradients = {make("UIGradient",edge,{}),make("UIGradient",heading,{})}
+	if s[5]==4 then make("UIGradient",tile,{Transparency=NumberSequence.new(0,.68)}) end
+	local gradients={make("UIGradient",edge,{})}
+	local accents,lines={},{}
+	local function bar(x,y,w,h,lum)
+		local obj=make("Frame",tile,{Position=offset(x,y),Size=offset(w,h),BackgroundColor3=white,BorderSizePixel=0})
+		table.insert(accents,{obj,lum,x/W})
+	end
+	if trim==1 then
+		-- An ordered halftone dissolves inward from the right margin.
+		for col=0,4 do
+			for row=-2,2 do
+				if (row*7+col*3)%11 < 10-col*2 then
+					bar(W-7-col*4,H/2+row*4,2,2,(5-col)*.075)
+				end
+			end
+		end
+	elseif trim==2 then
+		local inset=math.max(4,math.floor(radius*.45))
+		for _,x in {inset,W-inset-1} do
+			for _,y in {inset,H-inset-1} do
+				bar(x<W/2 and x or x-8,y,9,1,.92)
+				bar(x,y<H/2 and y or y-5,1,6,.92)
+			end
+		end
+	elseif trim==3 then
+		bar(pad-7,H/2-8,2,16,1)
+	end
+	local function line(str,x,y,width,face,size,lum,center)
+		local obj=make("TextLabel",tile,{Position=offset(x,y-10),Size=offset(width,20),BackgroundTransparency=1,
+			Text=str,TextSize=size,FontFace=face,TextColor3=white,
+			TextXAlignment=center and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left,
+			TextTruncate=Enum.TextTruncate.AtEnd})
+		if str==name and #name*size*.61>width then
+			obj.TextScaled=true
+			make("UITextSizeConstraint",obj,{MinTextSize=10,MaxTextSize=size})
+		end
+		if lum==1 then table.insert(gradients,make("UIGradient",obj,{})) end
+		table.insert(lines,{obj,lum,x,y,width,size,center})
+	end
+	if mark>0 then
+		line(icon,pad-3,H/2,mark-8,A.sans,icon=="404" and 16 or 20,1,true)
+		bar(pad+mark-8,H/2-8,1,16,.32)
+	end
+	local left=pad+mark
+	local width=W-left-pad
+	line(first,left,compact and H/2 or 17,width,font,14,1,centered)
+	if not compact then line(second,left,36,width,A.sans,13,.73,centered) end
 	local function tint(c,d)
 		local seq=ColorSequence.new(c,d)
-		for _,g in gradients do g.Color=seq; g.Rotation=angle end
+		for _,g in gradients do g.Color=seq;g.Rotation=angle end
+		for _,v in accents do v[1].BackgroundColor3=c:Lerp(d,v[3]) end
 		if glow then glow.Color=c end
 	end
 	tint(a,b)
-	local grid,dots={},{}
-	local function sample(str,baseline,scale)
-		local x=22
-		for _,code in utf8.codes(str) do
-			local points=A.points("glyphs",code)
-			for i=1,#points,3 do
-				local col=math.floor((x+points[i]*scale)/4)
-				local row=math.floor((baseline+points[i+1]*scale)/4)
-				if col<47 and row>=0 and row<15 then
-					local key=row*52+col
-					grid[key]=(grid[key] or 0)+points[i+2]/6
-				end
-			end
-			x+=(A.adv[code] or .6)*15*scale
-		end
-	end
+	local dots={}
 	if not instant then
-		sample(title,26,14/15)
-		sample(name,43,13/15)
-		for y=1,13 do
-			for x=1,50 do
-				local lum=grid[y*52+x] or ((x==1 or x==50 or y==1 or y==13) and .68 or ((x*13+y*23)%7==0 and .27 or 0))
-				if lum>0 then
-					local dot=make("ImageLabel",root,{BackgroundTransparency=1,Image=A.img.dots,
-						ImageRectOffset=A.dots.c4,ImageRectSize=Vector2.new(4,4),Size=offset(4,4),
-						Position=offset(x*4,y*4),ImageColor3=a:Lerp(b,x/50),ZIndex=2})
-					local seed=(x*31+y*17)%29
-					table.insert(dots,{dot,math.min(lum,1),.008*x+.004*y+seed*.004,x*4,y*4,seed-14})
+		local grid={}
+		local cols,rows=math.floor(W/4),math.floor(H/4)
+		for _,v in lines do
+			local str,size=v[1].Text,v[6]
+			local x=v[3]
+			if v[7] then
+				local span=0
+				for _,code in utf8.codes(str) do span+=(A.adv[code] or .6)*size end
+				x+=math.max(0,(v[5]-span)/2)
+			end
+			for _,code in utf8.codes(str) do
+				local points=A.points("glyphs",code)
+				for i=1,#points,3 do
+					local col=math.floor((x+points[i]*size/15)/4)
+					local row=math.floor((v[4]+size*.34+points[i+1]*size/15)/4)
+					if col>=0 and col<cols and row>=0 and row<rows then
+						local key=row*cols+col
+						grid[key]=(grid[key] or 0)+points[i+2]/6
+					end
 				end
+				x+=(A.adv[code] or .6)*size
 			end
 		end
+		for y=0,rows-1 do for x=0,cols-1 do
+			local rim=x==0 or x==cols-1 or y==0 or y==rows-1
+			local lum=grid[y*cols+x] or (rim and .54 or ((x*13+y*23)%9==0 and .22 or 0))
+			if lum>0 then
+				local dot=make("ImageLabel",root,{BackgroundTransparency=1,Image=A.img.dots,
+					ImageRectOffset=A.dots.c4,ImageRectSize=Vector2.new(4,4),Size=offset(4,4),
+					Position=offset(x*4,y*4),ImageColor3=a:Lerp(b,x/cols),ZIndex=2})
+				local seed=(x*31+y*17)%29
+				table.insert(dots,{dot,math.min(lum,1),.4*x/cols+.004*y+seed*.004,x*4,y*4,seed-14})
+			end
+		end end
 	end
 	local function ease(t)
 		t=math.clamp(t,0,1)
@@ -107,10 +173,10 @@ local function card(parent, A, player, s, instant, scale)
 		last=age
 		if dots then
 			local reveal=ease((age-.48)/.56)
-			tile.BackgroundTransparency=1-ease((age-.25)/.65)*opacity*(s[5]==3 and .58 or 1)
-			edge.Transparency=1-reveal
-			heading.TextTransparency=1-ease((age-.58)/.44)
-			sub.TextTransparency=1-ease((age-.72)/.48)
+			tile.BackgroundTransparency=1-ease((age-.25)/.65)*opacity
+			edge.Transparency=1-reveal*(trim==2 and .22 or trim==3 and .34 or .72)
+			for _,v in accents do v[1].BackgroundTransparency=1-reveal*v[2] end
+			for _,v in lines do v[1].TextTransparency=1-v[2]*ease((age-(v[2]==1 and .55 or .69))/.46) end
 			if glow then glow.Transparency=1-.2*reveal end
 			for _,d in dots do
 				local t=age-d[3]
@@ -137,13 +203,13 @@ local function decode(msg: string)
 	if #msg==10 then
 		local a,b=colors[tonumber(msg:sub(2,2))],colors[tonumber(msg:sub(3,3))]
 		if not a or not b then return end
-		msg=msg.."2421"..a:ToHex()..b:ToHex()
+		msg=msg:sub(1,1).."11"..msg:sub(4).."2421"..a:ToHex()..b:ToHex()
 	end
 	if #msg~=26 or not msg:sub(15):match("^%x+$") or not msg:sub(1,14):match("^[1-4][1-8][1-8][1-3][1-4][1-3][1-4][1-4][12][12][1-3][1-4][1-3][1-4]$") then return end
 	local result={}
 	for i=1,14 do result[i]=tonumber(msg:sub(i,i)) end
 	result[15],result[16]=msg:sub(15,20),msg:sub(21)
-	return result
+	return normalize(result)
 end
 
 return function(id,A,gui)
@@ -164,7 +230,7 @@ return function(id,A,gui)
 		if not ok then profile.flags="011"; profile.error=true end
 		env.TagProfile404v2=profile
 	end
-	local settings=profile.style
+	local settings=normalize(profile.style)
 	local function save()
 		profile.version+=1
 		profile.error=not pcall(function()
@@ -294,7 +360,7 @@ return function(id,A,gui)
 			local update=p and p.head==head
 			if p and (p.head~=head or p.code~=code) then clear(player); p=nil end
 			if head and not p then
-				local board=make("BillboardGui",game:GetService("CoreGui"),{Name="404 Tag",Adornee=head,Size=offset(252,74),
+				local board=make("BillboardGui",game:GetService("CoreGui"),{Name="404 Tag",Adornee=head,Size=offset(282,80),LightInfluence=0,
 					StudsOffsetWorldSpace=Vector3.new(0,height,0),MaxDistance=90,AlwaysOnTop=false})
 				plates[player]={gui=board,head=head,code=code,step=card(board,A,player,style,update)}
 			elseif p and p.gui.StudsOffsetWorldSpace.Y~=height then
@@ -335,14 +401,45 @@ return function(id,A,gui)
 			D.rule(r,left,y+31*k,width,D.BASE)
 		end
 		section("01   /   LIVE PREVIEW",x,w)
-		local host=D.frame(r,x,y+45*k,w,125*k)
+		local host=D.frame(r,x,y+46*k,w,132*k,Color3.fromRGB(26,26,26))
+		local backdrops={Color3.fromRGB(26,26,26),Color3.fromRGB(111,111,111),Color3.fromRGB(222,222,222)}
+		local bg=1
+		D.link(r,"Backdrop",x+w,y+187*k,D.WHITE,function()
+			bg=bg%#backdrops+1
+			host.BackgroundColor3=backdrops[bg]
+		end,true)
+		local presets={
+			{"Classic",{1,1,1,1,1,1,1,1,1,1,2,4,2,1,"FFFFFF","B997FF"}},
+			{"Frost",{3,2,2,2,3,3,1,2,2,2,2,4,1,2,"E4F9FF","82ACFF"}},
+			{"Signal",{2,3,3,1,2,2,4,3,2,1,2,4,2,1,"FFB898","FF493D"}},
+			{"Mono",{4,4,4,3,1,2,4,1,1,1,2,3,2,1,"EBEBEB","FFFFFF"}},
+		}
 		local animate,preview
 		local function replay(instant)
 			if preview then preview:Destroy() end
-			animate,preview=card(host,A,me,settings,instant==true,k*1.38)
+			animate,preview=card(host,A,me,settings,instant==true,k*1.2)
 		end
-		D.link(r,"Replay reveal",x,y+178*k,D.WHITE,function() replay() end)
-		D.rule(r,x,y+222*k,w,D.BASE)
+		D.link(r,"Replay reveal",x,y+187*k,D.WHITE,function() replay() end)
+		D.rule(r,x,y+225*k,w,D.BASE)
+		local undo,previous=nil,table.clone(settings)
+		local function saveStyle()
+			if table.concat(settings)==table.concat(previous) then return end
+			undo,previous=previous,table.clone(settings)
+			save()
+		end
+		local function restore(style)
+			for i,value in style do settings[i]=value end
+			saveStyle()
+		end
+		for i,p in presets do
+			D.link(r,p[1],x+(i-1)*74*k,y+242*k,D.WHITE,function()
+				restore(p[2])
+			end)
+		end
+		D.link(r,"Undo",x+w,y+242*k,D.DIM,function()
+			if undo then restore(undo) end
+		end,true)
+		D.rule(r,x,y+280*k,w,D.BASE)
 		local toggles={}
 		local function toggle(title,row,index)
 			local top=y+row*k
@@ -354,11 +451,11 @@ return function(id,A,gui)
 				sync()
 			end)
 		end
-		toggle("Show my tag",244,2)
-		toggle("Show other tags",286,3)
-		toggle("Share with this script",328,1)
-		local info=label("Connecting",x,y+370*k,D.DIM)
-		local saved=label("Saved on this device",x,y+399*k,D.DIM)
+		toggle("Show my tag",297,2)
+		toggle("Show other tags",333,3)
+		toggle("Share with this script",369,1)
+		local info=D.text(r,"Connecting",x,y+411*k,D.DIM,{w=w,free=true})
+		local saved=D.text(r,"Stored on this device",cx,y+482*k,D.DIM,{w=cw,free=true})
 		label("Sharing sends a temporary ID and style.",x,y+452*k,D.HINT)
 		label("The relay sees your IP. Tags are unverified.",x,y+478*k,D.HINT)
 
@@ -400,12 +497,12 @@ return function(id,A,gui)
 		local function commit()
 			if not changed then return end
 			changed=false
-			save()
+			saveStyle()
 			pending=true
 		end
 		local function paint()
 			local hex=Color3.fromHSV(h,s,v):ToHex():upper()
-			if settings[active]~=hex then
+			if settings[active]~=hex or (active==16 and settings[9]==1) then
 				settings[active]=hex
 				changed=true
 				if active==16 then settings[9]=2 end
@@ -427,6 +524,8 @@ return function(id,A,gui)
 		label("HEX",cx,y+350*k,D.DIM)
 		field=D.field(r,cx+60*k,y+350*k,108*k,"#"..settings[15],"#RRGGBB",function(str)
 			local hex=str:match("^%s*#?(%x%x%x%x%x%x)%s*$")
+			local short=str:match("^%s*#?(%x%x%x)%s*$")
+			if short then hex=short:gsub(".", "%0%0") end
 			if hex then
 				h,s,v=Color3.fromHex(hex):ToHSV()
 				paint()
@@ -436,7 +535,7 @@ return function(id,A,gui)
 		end)
 		D.link(r,"Swap",cx+cw,y+350*k,D.WHITE,function()
 			settings[15],settings[16]=settings[16],settings[15]
-			save()
+			saveStyle()
 			choose(active)
 			replay(true)
 		end,true)
@@ -449,13 +548,16 @@ return function(id,A,gui)
 				commit()
 			end)
 		end
-		label("Pick a second color to enable gradient.",cx,y+452*k,D.HINT)
+		local strip=D.frame(r,cx,y+444*k,cw,20*k,white)
+		local blend=make("UIGradient",strip,{})
 		draw=function()
 			for i=15,16 do
 				chips[i].BackgroundColor3=Color3.fromHex(settings[i])
 				names[i].TextColor3=i==active and D.WHITE or D.HINT
 			end
 			shade.Color=ColorSequence.new(white,Color3.fromHSV(h,1,1))
+			blend.Color=ColorSequence.new(chips[15].BackgroundColor3,chips[settings[9]==2 and 16 or 15].BackgroundColor3)
+			blend.Rotation=(settings[14]-1)*45
 			ring.Position=UDim2.fromScale(s,1-v)
 			thumb.Position=UDim2.fromScale(h,.5)
 			if not field:IsFocused() then field.Text="#"..settings[active] end
@@ -464,24 +566,26 @@ return function(id,A,gui)
 
 		local left,right=866*k,1350*k
 		section("03   /   STYLE",left,right-left)
-		local choices={}
+		local choices,marks={},{}
 		local rowNumber=0
 		for i,row in options do
 			if #row==1 then continue end
-			local top=y+(52+rowNumber*39)*k
+			local top=y+(47+rowNumber*34)*k
 			rowNumber+=1
 			label(row[1],left,top,D.DIM)
 			local pos=right
 			choices[i]={}
+			marks[i]={}
 			for j=#row-1,1,-1 do
 				local str=row[j+1]
 				local width=D.measure(str)
 				pos-=width
 				choices[i][j]=label(str,pos,top,j==settings[i] and D.WHITE or D.HINT)
-				D.hit(r,pos-5*k,top,width+10*k,25*k,function()
+				marks[i][j]=D.rule(r,pos,top+22*k,width,D.WHITE)
+				D.hit(r,pos-7*k,top-4*k,width+14*k,31*k,function()
+					if settings[i]==j then return end
 					settings[i]=j
-					save()
-					replay(true)
+					saveStyle()
 				end)
 				pos-=18*k
 			end
@@ -492,11 +596,17 @@ return function(id,A,gui)
 		D.step=function(dt)
 			if seen~=profile.version then
 				seen=profile.version
+				if not drag then previous=table.clone(settings) end
 				for i,buttons in choices do
-					for j,button in buttons do button.TextColor3=j==settings[i] and D.WHITE or D.HINT end
+					for j,button in buttons do
+						button.TextColor3=j==settings[i] and D.WHITE or D.HINT
+						marks[i][j].BackgroundTransparency=j==settings[i] and 0 or 1
+					end
 				end
 				for i,t in toggles do t.set(profile.flags:sub(i,i)=="1") end
-				if not drag and field.Text~="#"..settings[active] then choose(active) end
+				if not drag then
+					if settings[active]~=Color3.fromHSV(h,s,v):ToHex():upper() then choose(active) else draw() end
+				end
 				replay(preview~=nil)
 			end
 			if drag then
