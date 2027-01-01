@@ -174,7 +174,7 @@ function UI.new(def)
 	local gui = new("ScreenGui", { Name = "404", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 1000 }, CoreGui)
 	-- the whole window fades through this; it's only inside while it does
 	local fader = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1 }, gui)
-	local box = new("Frame", { BackgroundColor3 = grey(0), ClipsDescendants = true }, fader)
+	local box = new("Frame", { BackgroundColor3 = grey(0), ClipsDescendants = true }, def.signalIntro and gui or fader)
 	local function layer(z) return new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z }, box) end
 	local hits = {}                                               -- every button, for the mouse pointer
 	local function hit(parent, z)
@@ -306,6 +306,7 @@ function UI.new(def)
 		local hash, f4 = table.create(4096), buffer.create(4)
 		local function f32(x) buffer.writef32(f4, 0, x) return buffer.readf32(f4, 0) end      -- the design's noise leans on 32-bit rounding
 		for y = 0, 63 do
+			if def.signalIntro and y>0 and y%16==0 then RunService.Heartbeat:Wait() end
 			for x = 0, 63 do
 				local a, b = f32((x < 32 and x or x - 64) * f32(123.34)), f32((y < 32 and y or y - 64) * f32(456.21))
 				a, b = f32(a - floor(a)), f32(b - floor(b))
@@ -401,13 +402,18 @@ function UI.new(def)
 			local side = floor(1024 / S) * S
 			mask.Image, mask.TileSize = A.img["mask_" .. C], UDim2.fromOffset(side, side)
 			mask.Size = UDim2.fromOffset(math.ceil(W / side) * side, math.ceil(H / side) * side)
-			odd, warming = false, false
+			odd = false
+			if warming then
+				-- Populate the first texture offsets while Signal is still opaque.
+				fog.step(0, true)
+				warming = false
+			end
 		end
 		function fog.ripple(x, y)
 			fog.ri = fog.ri % 4 + 1
 			fog.rips[fog.ri] = { x, y, 0.001 }
 		end
-		function fog.step(dt)
+		function fog.step(dt, initial)
 			fog.T += dt
 			for key, to in goal do fog[key] += (to - fog[key]) * (1 - exp(-dt * (key == "live" and 0.9 or 2.6))) end
 			local ptr, ptrTo = fog.ptr, fog.ptrTo
@@ -450,6 +456,7 @@ function UI.new(def)
 			end
 			local j, w1 = 0, cols + 1
 			for r = 0, rows - 1 do
+				if initial and r > 0 and r % 3 == 0 then RunService.Heartbeat:Wait() end
 				local i = r * w1
 				for _ = 1, cols do
 					i += 1; j += 1
@@ -1474,7 +1481,6 @@ function UI.new(def)
 		fog.step(dt)
 	end)
 	if def.signalIntro then
-		box.Parent = gui
 		fader.GroupTransparency = 0
 	else
 		fade(1)
