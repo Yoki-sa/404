@@ -19,25 +19,38 @@ cover.ClipsDescendants,cover.Parent = true,gui
 local skipped,done,opened,window,readyAt = false,false,false,nil,nil
 cover.Activated:Connect(function() skipped=true end)
 
-local function homeImage()
-	local path="404/town-v2/home.png"
+local handoff={alpha=0}
+local revision="https://raw.githubusercontent.com/Yoki-sa/404/bf38ba9fee08c575946f4410fd9936009c080604/"
+local function image(name)
+	local path="404/town-v2/"..name
 	if not isfile(path) then
-		local data=game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/d1e13a3f37a2f2f842a0b8fb8eb339ce0439d96d/assets/town/home.png")
+		local data=game:HttpGet(revision.."assets/town/"..name)
 		assert(data:sub(1,8)=="\137PNG\r\n\26\n" and data:sub(-8,-5)=="IEND")
 		for _,dir in {"404","404/town-v2"} do
-			if not isfolder(dir) then makefolder(dir) end
+			if not isfolder(dir) then pcall(makefolder,dir) end
 		end
 		writefile(path,data)
 	end
 	return getcustomasset(path)
 end
+local halo,art
+task.spawn(function()
+	local ok,url=pcall(image,"halo.png")
+	if ok then halo=url end
+end)
+task.spawn(function()
+	local ok,url=pcall(image,"home.png")
+	if ok then art=url end
+
+end)
 local function openHome()
 	-- Keep artwork URLs stable and version the window and its editor independently.
-	local UI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/088769c488680b7ac25eeaa0baf22af0859720f5/ui.lua"), "@404/ui.lua")()
-	local hasArt,art=pcall(homeImage)
+	local UI = loadstring(game:HttpGet(revision.."ui.lua"), "@404/ui.lua")()
+	local untilArt=os.clock()+1
+	while not art and os.clock()<untilArt and not skipped do render:Wait() end
 	return UI.new({
 		tagRevision = "b839344350c069e9576414d032d4283b33be0916",
-		tagId = "town", startHome = true, homeArt = hasArt and art or nil,
+		tagId = "town", startHome = true, homeArt = art, signalIntro = handoff,
 		tabs = {
 			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
 			{ name = "Sound", toggles = {{"Mute",false}}, sliders = {{"Volume",0,100,60,"%"}} },
@@ -58,12 +71,25 @@ end
 local function signal()
 	local rng=Random.new(404)
 	local pi,cos,sin=math.pi,math.cos,math.sin
-	local white,red=Color3.fromRGB(246,246,246),Color3.fromRGB(255,51,55)
-	local function dot(color)
+	local white=Color3.new(1,1,1)
+	local lights={}
+	local function glow(parent,w,h)
+		local g=Instance.new("ImageLabel")
+		g.BackgroundTransparency=1
+		g.AnchorPoint=Vector2.new(.5,.5)
+		g.Position=UDim2.fromScale(.5,.5)
+		g.Size=UDim2.fromScale(w,h)
+		g.ImageTransparency=1
+		g.Parent=parent
+		table.insert(lights,g)
+		return g
+	end
+	local haze=glow(cover,.54,.44)
+	local function dot()
 		local p=Instance.new("Frame")
 		p.AnchorPoint=Vector2.new(.5,.5)
 		p.BorderSizePixel=0
-		p.BackgroundColor3=color
+		p.BackgroundColor3=white
 		p.BackgroundTransparency=1
 		local round=Instance.new("UICorner")
 		round.CornerRadius=UDim.new(1,0)
@@ -78,14 +104,16 @@ local function signal()
 			if glyphs[digit]:sub(i+1,i+1)=="1" then
 				local a=i*1.71+j
 				local radius=rng:NextNumber(3,7)
-				table.insert(dots,{dot(j==2 and red or white),(j-2)*3.45+(i%4-1.5)*.64,
+				local grain=dot()
+				glow(grain,5.2,5.2)
+				table.insert(dots,{grain,(j-2)*3.45+(i%4-1.5)*.64,
 					(math.floor(i/4)-3)*.64,cos(a)*radius,-sin(a)*radius,.014*i+.095*j})
 			end
 		end
 	end
-	for i=1,48 do orbit[i]=dot(red) end
-	for i=1,88 do
-		dust[i]={dot(i%5==0 and red or white),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
+	for i=1,32 do orbit[i]=dot() end
+	for i=1,48 do
+		dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
 			rng:NextNumber(.2,1.05),rng:NextNumber(0,pi*2)}
 	end
 	local function place(p,x,y,size,alpha,scale)
@@ -95,33 +123,57 @@ local function signal()
 		p.BackgroundTransparency=1-math.clamp(alpha,0,1)
 	end
 	local start=os.clock()
+	local lit=0
+	local previous=0
+	local clock=0
 	while not skipped do
 		local now=os.clock()
-		local t=now-start
+		local elapsed=now-start
+		clock+=math.min(elapsed-previous,1/30)
+		previous=elapsed
+		local t=clock
 		if done and not opened then break end
 		-- Hold the assembled logo if the window is still warming up.
-		local release=done and math.max(1.62,readyAt-start+.46) or math.huge
-		local exit=now-start-release
-		local shrink=ease((exit+.15)/.72)
-		local fade=ease((exit-.37)/.61)
+		if done and not handoff.exit then handoff.exit=math.max(1.53,t+.22) end
+		local exit=t-(handoff.exit or math.huge)
+		local shrink=ease((exit+.21)/.86)
+		local fade=ease((exit-.28)/.69)
+		local fog=done and ease((now-readyAt)/.63)*.38 or 0
+		handoff.alpha=ease((exit-.36)/.54)
+		if halo and lit<#lights then
+			local nextLight=math.min(lit+8,#lights)
+			for i=lit+1,nextLight do lights[i].Image=halo end
+			lit=nextLight
+		end
 		local view=gui.AbsoluteSize
 		local fit=math.min(view.X,view.Y*16/9)
 		local w=math.round(view.X+(.8*fit-view.X)*shrink)
 		local h=math.round(view.Y+(.45*fit-view.Y)*shrink)
 		cover.Size=UDim2.fromOffset(w,h)
-		cover.BackgroundTransparency=fade
-		local scale=fit/25*(1-.41*shrink)
-		for _,d in dots do
+		cover.BackgroundTransparency=fog+(1-fog)*fade
+		local scale=fit/31*(1-.29*shrink)
+		local rise=fit*.026*shrink
+		local pulse=.96+.04*sin(t*4)
+		haze.Position=UDim2.new(.5,0,.5,-rise)
+		haze.ImageTransparency=1-.16*ease(t/.82)*(1-fade)*pulse
+		for index,d in dots do
 			local u=math.clamp((t-d[6])/.78,0,1)
 			local approach=(1-u)^3
 			local fall=ease((exit+.06-d[6]*.64)/.58)
-			local x=d[2]+d[4]*approach+1.4*fall
-			local y=d[3]+d[5]*approach+4*fall*fall-1.1*shrink
-			place(d[1],x,y,.38*(1-fall),ease(u*5)*(1-fall)*(1-fade),scale)
+			local x=d[2]+d[4]*approach+fall*.35*sin(index*1.79)
+			local y=d[3]+d[5]*approach+fall*.42*cos(index*2.2)-rise/scale
+			local strength=ease(u*5)*(1-fall)*(1-fade)
+			place(d[1],x,y,.34*(1-.72*fall),strength,scale)
+			local highlight=math.exp(-((u-.83)^2)*48)
+			lights[index+1].ImageTransparency=1-(.46*pulse+.38*highlight)*strength
 		end
-		for i,p in orbit do
+		if orbit and t>.82 then
+			for _,p in orbit do p:Destroy() end
+			orbit=nil
+		end
+		for i,p in orbit or {} do
 			local u=math.clamp((t-.01*(i%4))/.72,0,1)
-			local a=i*pi/24-.74*ease(u)
+			local a=i*pi/16-.74*ease(u)
 			local radius=4.8*(1-ease(u))
 			place(p,cos(a)*radius,sin(a)*radius*.27,.104,ease(u*6)*(1-u)^2,scale)
 		end
@@ -136,6 +188,7 @@ local function signal()
 	end
 end
 local ok,problem=pcall(signal)
+handoff.alpha=1
 gui:Destroy()
 if not ok then warn("[404] Signal",problem) end
 while not done do render:Wait() end
