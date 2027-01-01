@@ -1,5 +1,5 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
-local repo = "https://raw.githubusercontent.com/Yoki-sa/404/97acd9cdd8856288b951d40b9e3fae2ba9684e3d/"
+local repo = "https://raw.githubusercontent.com/Yoki-sa/404/331ef271e48bdae86e582ec3d658c6672f968e1c/"
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
@@ -55,7 +55,8 @@ local function asset(id,attempt,job)
 	local name = tostring(id) .. ".png"
 	local revised = type(id) == "number" and id >= 65 and id <= 86
 	local printArt = id == "heading" or (type(id) == "number" and id < 79)
-	local file = cache .. "/" .. (printArt and "paper-" or revised and "word-" or "") .. name
+	local acted = type(id) == "number" and (id <= 66 or id == 69 or id == 72 or id == 73)
+	local file = cache .. "/" .. (acted and "step-" or printArt and "paper-" or revised and "word-" or "") .. name
 	local cached = attempt == 1 and isfile(file)
 	if cached and readfile then
 		local ok,bytes = pcall(readfile,file)
@@ -169,7 +170,7 @@ local function intro()
 		pump()
 		prime(0)
 		local elapsed=math.max(.01,os.clock()-start)
-		local remaining=math.max(0,30174224-received)
+		local remaining=math.max(0,29834042-received)
 		local enough=received==0 or remaining*elapsed<received*6.3
 		if prefix==sheetCount or (prefix>=12 and enough and sheets[-2]~=nil) then break end
 		label.Text=("404    buffering    %02d / %d    click to skip"):format(count,total)
