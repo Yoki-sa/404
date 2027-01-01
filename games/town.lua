@@ -1,14 +1,15 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
-local repo = "https://raw.githubusercontent.com/Yoki-sa/404/3bd9003628a1c13f9f4ecee7e591a48669d30ced/"
-local inkSheets = 63
+local repo = "https://raw.githubusercontent.com/Yoki-sa/404/d1e13a3f37a2f2f842a0b8fb8eb339ce0439d96d/"
+local fps, inkSheets = 60, 158
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
 local render = game:GetService("RunService").RenderStepped
 local content = game:GetService("ContentProvider")
 local cache = "404/town-v2"
-local sheetCount = 96
-local total = sheetCount + 2
+local sheetCount, groupSize = 240, 8
+local groups = sheetCount / groupSize
+local total = groups + 2
 local sheets, skipped = {}, false
 local gui = Instance.new("ScreenGui")
 gui.Name, gui.DisplayOrder = introName, 1001
@@ -26,7 +27,8 @@ card.Parent = gui
 -- Each texture holds two frames. Crop by proportion even at lower texture quality.
 local buffers = {}
 local front
-for i = 1,12 do
+-- 27 sheets leave 26/30 s for the next texture after retiring a visible sheet.
+for i = 1,27 do
 	local image = Instance.new("ImageLabel")
 	image.Size = UDim2.fromScale(1,2)
 	image.BackgroundTransparency = 1
@@ -45,33 +47,60 @@ local label = Instance.new("TextLabel")
 label.ZIndex = 3
 label.Size, label.BackgroundTransparency = UDim2.fromScale(1,1), 1
 label.TextColor3, label.Font = Color3.new(1,1,1), Enum.Font.Code
-label.Text, label.Parent = "404   00 / 98   click to skip", card
+label.Text, label.Parent = "404   00 / 32   click to skip", card
 
 local function valid(bytes)
 	return type(bytes) == "string" and bytes:sub(1,8) == "\137PNG\r\n\26\n" and bytes:sub(-8,-5) == "IEND"
 end
 
-local function asset(id,attempt,job)
-	local name = tostring(id) .. ".png"
-	local revised = type(id) == "number" and id >= 65 and id <= 86
-	local printArt = id == "heading" or (type(id) == "number" and id < 79)
-	local acted = type(id) == "number" and (id <= 66 or id == 69 or id == 72 or id == 73)
-	local smooth = type(id) == "number" and id < inkSheets
-	local file = cache .. "/" .. (smooth and "aa-" or acted and "step-" or printArt and "paper-" or revised and "word-" or "") .. name
-	local cached = attempt == 1 and isfile(file)
-	if cached and readfile then
-		local ok,bytes = pcall(readfile,file)
-		cached = ok and valid(bytes)
+local function path(id)
+	if id == -2 then return cache .. "/paper-heading.png" end
+	if id == -1 then return cache .. "/home.png" end
+	return cache .. "/film60a-" .. id .. ".png"
+end
+
+local function range(group)
+	if group<0 then return group,group end
+	return group*groupSize,(group+1)*groupSize-1
+end
+
+local function fetch(group,attempt)
+	local first,last=range(group)
+	local cached=attempt==1
+	if cached then
+		for id=first,last do
+			if not isfile(path(id)) then cached=false;break end
+		end
 	end
-	if not cached then
-		local bytes = game:HttpGet(repo .. "assets/town/" .. name .. (attempt == 1 and "" or "?retry=2"))
-		assert(valid(bytes), "Incomplete town asset")
-		if job.retired or skipped or not gui.Parent then return end
-		writefile(file,bytes)
-		job.bytes = #bytes
+	if cached then return nil,0 end
+	local name=group==-2 and "heading.png" or group==-1 and "home.png" or "60/"..group..".bin"
+	local data=game:HttpGet(repo.."assets/town/"..name..(attempt==1 and "" or "?retry=2"))
+	local payload,pos={},1
+	for id=first,last do
+		local length=#data
+		if group>=0 then
+			length=tonumber(data:sub(pos,pos+7))
+			assert(length and length>0 and length<=#data-pos-7,"Invalid town packet")
+			pos+=8
+		end
+		local bytes=data:sub(pos,pos+length-1)
+		assert(valid(bytes),"Incomplete town image")
+		payload[id]=bytes
+		pos+=length
 	end
-	local url = getcustomasset(file)
-	assert(type(url) == "string" and #url > 0)
+	assert(pos==#data+1,"Unexpected town packet size")
+	return payload,#data
+end
+
+local function register(id,payload)
+	local file=path(id)
+	if payload then
+		writefile(file,payload[id])
+	elseif readfile then
+		assert(valid(readfile(file)),"Bad cached image")
+	end
+	local url=getcustomasset(file)
+	assert(type(url)=="string" and #url>0)
 	return url
 end
 
@@ -110,43 +139,62 @@ local function intro()
 		if not isfolder(folder) then makefolder(folder) end
 	end
 	local count,active,pending = 0,0,{}
-	local nextId, prefix = -2,0
-	local start, received = os.clock(),0
+	local nextId,prefix = -2,0
+	local start,received = os.clock(),0
 	local function request(i,attempt)
-		local job = {attempt=attempt,expires=os.clock()+5}
-		pending[i] = job
-		active += 1
+		local job={attempt=attempt,expires=os.clock()+6}
+		pending[i]=job
+		active+=1
 		task.spawn(function()
-			local ok,url = pcall(asset,i == -2 and "heading" or i == -1 and "home" or i,attempt,job)
-			if job.retired or skipped then return end
-			if not ok or not url then job.expires = 0; return end
-			sheets[i],pending[i] = url,nil
-			received += job.bytes or 0
-			active -= 1
-			count += 1
+			local ok,payload,bytes=pcall(fetch,i,attempt)
+			if pending[i]~=job or skipped then return end
+			if not ok then job.expires=0;return end
+			job.payload=payload
+			job.cursor,job.last=range(i)
+			job.expires=math.huge
+			received+=bytes
 		end)
 	end
 	local function pump()
 		local now=os.clock()
 		for i,job in pending do
-			if now >= job.expires then
-				job.retired=true
-				active -= 1
-				pending[i] = nil
-				if job.attempt == 1 then
+			if now>=job.expires then
+				active-=1
+				pending[i]=nil
+				if job.attempt==1 then
 					request(i,2)
 				else
-					sheets[i]=false
-					warn("[404] Missing town image",i)
+					local first,last=range(i)
+					for id=first,last do sheets[id]=sheets[id] or false end
+					warn("[404] Missing town packet",i)
 				end
 			end
 		end
-		-- Bound synchronous filesystem work per display tick as well as HTTP concurrency.
+		-- Network completions only enqueue work. Budget cache writes and
+		-- texture registration together to avoid a burst on the render thread.
 		local budget=now+.003
-		for _=1,12 do
-			if active>=8 or nextId>=sheetCount or os.clock()>budget then break end
+		while active<6 and nextId<groups and os.clock()<budget do
 			request(nextId,1)
 			nextId+=1
+		end
+		local left=front and 4 or 12
+		for i=-2,nextId-1 do
+			local job=pending[i]
+			while job and job.cursor and left>0 and os.clock()<budget do
+				local id=job.cursor
+				local ok,url=pcall(register,id,job.payload)
+				if not ok then job.expires=0;job.cursor=nil;break end
+				sheets[id]=url
+				left-=1
+				job.cursor+=1
+				if job.cursor>job.last then
+					pending[i]=nil
+					active-=1
+					count+=1
+					break
+				end
+			end
+			if left==0 then break end
 		end
 		while prefix<sheetCount and sheets[prefix]~=nil do prefix+=1 end
 		if sheets[-2] and heading.Image~=sheets[-2] then
@@ -160,9 +208,12 @@ local function intro()
 			local image=buffers[j%#buffers+1]
 			if image~=front and assigned[image]~=j and sheets[j] then
 				assigned[image]=j
+				image.ImageTransparency=.999
 				image.ResampleMode = j < inkSheets and Enum.ResamplerMode.Default or Enum.ResamplerMode.Pixelated
 				image.Image=sheets[j]
 				preload(image)
+			elseif image~=front and image.IsLoaded and image.ImageTransparency~=1 then
+				image.ImageTransparency=1
 			end
 		end
 	end
@@ -172,9 +223,9 @@ local function intro()
 		pump()
 		prime(0)
 		local elapsed=math.max(.01,os.clock()-start)
-		local remaining=math.max(0,29209780-received)
+		local remaining=math.max(0,26996315-received)
 		local enough=received==0 or remaining*elapsed<received*6.3
-		if prefix==sheetCount or (prefix>=12 and enough and sheets[-2]~=nil) then break end
+		if prefix==sheetCount or (prefix>=24 and enough and sheets[-2]~=nil) then break end
 		label.Text=("404    buffering    %02d / %d    click to skip"):format(count,total)
 		render:Wait()
 	end
@@ -182,7 +233,7 @@ local function intro()
 	local stalled,fadeStart
 	while not skipped do
 		if prefix<sheetCount or active>0 then pump() end
-		local n=math.min(191,math.floor(t*24))
+		local n=math.min(sheetCount*2-1,math.floor(t*fps+1e-6))
 		local id=math.floor(n/2)
 		prime(id)
 		local nextImage=buffers[id%#buffers+1]
