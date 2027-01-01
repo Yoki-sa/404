@@ -1,5 +1,5 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
-local repo = "https://raw.githubusercontent.com/Yoki-sa/404/9a126f0e4de29811840895bccc392912d997b172/"
+local repo = "https://raw.githubusercontent.com/Yoki-sa/404/97acd9cdd8856288b951d40b9e3fae2ba9684e3d/"
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
@@ -56,7 +56,8 @@ end
 local function asset(id,attempt)
 	local name = tostring(id) .. ".png"
 	local revised = type(id) == "number" and id >= 65 and id <= 86
-	local file = cache .. "/" .. (revised and "word-" or "") .. name
+	local printArt = id == "heading" or (type(id) == "number" and id < 79)
+	local file = cache .. "/" .. (printArt and "paper-" or revised and "word-" or "") .. name
 	local cached = attempt == 1 and isfile(file)
 	if cached and readfile then
 		local ok,bytes = pcall(readfile,file)
