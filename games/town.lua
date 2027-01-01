@@ -22,7 +22,7 @@ cover.Activated:Connect(function() skipped=true end)
 local handoff={alpha=0}
 local repo="https://raw.githubusercontent.com/Yoki-sa/404/"
 local artRevision="bf38ba9fee08c575946f4410fd9936009c080604"
-local uiRevision="451dcd166dd6e8415d2e4650bcf7bd5f258d01d9"
+local uiRevision="ab7de266f7459f9e9e882d154fffa5cccebb2f6e"
 local function image(name)
 	local path="404/town-v2/"..name
 	if not isfile(path) then
@@ -35,24 +35,21 @@ local function image(name)
 	end
 	return getcustomasset(path)
 end
-local halo,art
+local halo
 task.spawn(function()
 	local ok,url=pcall(image,"halo.png")
 	if ok then halo=url end
 end)
 task.spawn(function()
 	local ok,url=pcall(image,"home.png")
-	if ok then art=url end
-
+	if ok then handoff.art=url end
 end)
 local function openHome()
 	-- Keep artwork URLs stable and version the window and its editor independently.
 	local UI = loadstring(game:HttpGet(repo..uiRevision.."/ui.lua"), "@404/ui.lua")()
-	local untilArt=os.clock()+1
-	while not art and os.clock()<untilArt and not skipped do render:Wait() end
 	return UI.new({
-		tagRevision = "451dcd166dd6e8415d2e4650bcf7bd5f258d01d9",
-		tagId = "town", startHome = true, homeArt = art, signalIntro = handoff,
+		tagRevision = "ab7de266f7459f9e9e882d154fffa5cccebb2f6e",
+		tagId = "town", startHome = true, homeArt = handoff.art, signalIntro = handoff,
 		tabs = {
 			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
 			{ name = "Sound", toggles = {{"Mute",false}}, sliders = {{"Volume",0,100,60,"%"}} },
@@ -106,19 +103,13 @@ local function signal()
 			if glyphs[digit]:sub(i+1,i+1)=="1" then
 				local a=i*1.71+j
 				local radius=rng:NextNumber(3,7)
-				local grain=dot()
-				glow(grain,5.2,5.2)
-				table.insert(dots,{grain,(j-2)*3.45+(i%4-1.5)*.64,
+				table.insert(dots,{false,(j-2)*3.45+(i%4-1.5)*.64,
 					(math.floor(i/4)-3)*.64,cos(a)*radius,-sin(a)*radius,.014*i+.095*j,
 					math.floor(i/4)*8+((j-1)*6+i%4)%8+1})
 			end
 		end
 	end
 	for i=1,32 do orbit[i]=dot() end
-	for i=1,48 do
-		dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
-			rng:NextNumber(.2,1.05),rng:NextNumber(0,pi*2)}
-	end
 	local function place(p,x,y,size,alpha,scale)
 		p.Position=UDim2.new(.5,x*scale,.5,y*scale)
 		local w=math.max(1,size*scale)
@@ -126,7 +117,7 @@ local function signal()
 		p.BackgroundTransparency=1-math.clamp(alpha,0,1)
 	end
 	local start=os.clock()
-	local lit=0
+	local built,lit=0,0
 	local previous=0
 	local clock=0
 	while not skipped do
@@ -136,8 +127,23 @@ local function signal()
 		previous=elapsed
 		local t=clock
 		if done and not opened then break end
-		-- Hold the assembled logo if the window is still warming up.
-		if done and not handoff.exit then handoff.exit=math.max(1.53,t+.46) end
+		-- Stage the particles before their first visible beat.
+		if built<#dots and t>.005 then
+			local last=math.min(built+8,#dots)
+			for i=built+1,last do
+				local grain=dot()
+				dots[i][1]=grain
+				glow(grain,5.2,5.2)
+			end
+			built=last
+		end
+		if t>.005 and t<.8 and #dust<48 then
+			for i=#dust+1,math.min(#dust+8,48) do
+				dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
+					rng:NextNumber(.2,1.05),rng:NextNumber(0,pi*2)}
+			end
+		end
+		if done and not handoff.exit then handoff.exit=math.max(1.53,t+.28) end
 		local exit=t-(handoff.exit or math.huge)
 		local shrink=ease((exit+.28)/.72)
 		local fade=ease((exit-.28)/.69)
@@ -153,7 +159,7 @@ local function signal()
 		handoff.alpha=ease((exit-.36)/.54)
 		if halo and lit<#lights then
 			local nextLight=math.min(lit+8,#lights)
-			for i=lit+1,nextLight do lights[i].Image=halo end
+			for i=lit+1,nextLight do if lights[i].Parent then lights[i].Image=halo end end
 			lit=nextLight
 		end
 		local view=gui.AbsoluteSize
@@ -164,21 +170,26 @@ local function signal()
 		cover.BackgroundTransparency=fog+(1-fog)*fade
 		-- Match the centers of Home's three Geist figures, 0.57 em apart.
 		local em=fit*.8*192/1440
-		local scale=fit/31*(1-shrink)+em*.57/3.45*shrink
+		-- Keep the assembled mark alive even on a slow connection.
+		local idle=ease((t-.7)/.55)*(1-shrink)
+		local scale=fit/31*(1-shrink)*(1+.018*idle*sin(t*3.5))+em*.57/3.45*shrink
 		local rise=em*.30*shrink
 		local pulse=.96+.04*sin(t*4)
 		haze.Position=UDim2.new(.5,0,.5,-rise)
 		haze.ImageTransparency=1-.16*ease(t/.82)*(1-fade)*pulse
 		for index,d in dots do
+			if not d[1] then continue end
 			local u=math.clamp((t-d[6])/.78,0,1)
 			local approach=(1-u)^3
 			local rank=handoff.order and handoff.order[d[7]]/64 or .5
 			local fall=ease((exit-.19-.026*d[2]-.009*d[3]-.10*rank)/.31)
+			if fall>=1 then d[1]:Destroy(); d[1]=nil; continue end
 			local x=d[2]+d[4]*approach+fall*(.34+.28*sin(index*1.79))
 			local y=d[3]+d[5]*approach+fall*.32*cos(index*2.2)-rise/scale
 			local strength=ease(u*5)*(1-fall)*(1-fade)
-			place(d[1],x,y,.34*(1-.72*fall),strength,scale)
-			local highlight=math.exp(-((u-.83)^2)*48)+.54*math.sin(pi*fall)
+			local wave=idle*(.5+.5*cos(5*t-.65*d[2]-.18*d[3]))^5
+			place(d[1],x,y,(.34+.045*wave)*(1-.72*fall),strength,scale)
+			local highlight=math.exp(-((u-.83)^2)*48)+.54*sin(pi*fall)+.8*wave
 			lights[index+1].ImageTransparency=1-math.min(1,(.46*pulse+.38*highlight)*strength)
 		end
 		if orbit and t>.82 then
@@ -190,6 +201,9 @@ local function signal()
 			local a=i*pi/16-.74*ease(u)
 			local radius=4.8*(1-ease(u))
 			place(p,cos(a)*radius,sin(a)*radius*.27,.104,ease(u*6)*(1-u)^2,scale)
+		end
+		if fade>.96 then
+			for _=1,math.min(10,#dust) do table.remove(dust)[1]:Destroy() end
 		end
 		for _,d in dust do
 			local pulse=.5+.5*sin(d[5]+t*d[4]*2)
