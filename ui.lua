@@ -1487,7 +1487,7 @@ function UI.new(def)
 	if handoff then
 		handoff.order = BAYER
 		-- Keep the game outside the window dark while the fog comes through.
-		matte = new("Frame", { Size = UDim2.fromScale(1,1), BackgroundColor3 = grey(0), ZIndex = 0 }, gui)
+		matte = new("Frame", { Size = UDim2.fromScale(1,1), BackgroundColor3 = grey(0), ZIndex = 0, Visible = not handoff.windowed }, gui)
 		-- Feather the edge of the same diagonal sweep across the real Home type.
 		local ramp = NumberSequence.new({
 			NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(.28,0),
