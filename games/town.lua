@@ -1,5 +1,5 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
-local repo = "https://raw.githubusercontent.com/Yoki-sa/404/main/"
+local repo = "https://raw.githubusercontent.com/Yoki-sa/404/9a126f0e4de29811840895bccc392912d997b172/"
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
@@ -47,18 +47,30 @@ local label = Instance.new("TextLabel")
 label.ZIndex = 3
 label.Size, label.BackgroundTransparency = UDim2.fromScale(1,1), 1
 label.TextColor3, label.Font = Color3.new(1,1,1), Enum.Font.Code
-label.Text, label.Parent = "404   /   click to skip", card
+label.Text, label.Parent = "404   00 / 98   click to skip", card
 
-local function asset(id)
+local function valid(bytes)
+	return type(bytes) == "string" and bytes:sub(1,8) == "\137PNG\r\n\26\n" and bytes:sub(-8,-5) == "IEND"
+end
+
+local function asset(id,attempt)
 	local name = tostring(id) .. ".png"
 	local revised = type(id) == "number" and id >= 65 and id <= 86
 	local file = cache .. "/" .. (revised and "word-" or "") .. name
-	if not isfile(file) then
-		local bytes = game:HttpGet(repo .. "assets/town/" .. name)
-		assert(bytes:sub(1,8) == "\137PNG\r\n\26\n" and bytes:sub(-8,-5) == "IEND", "Incomplete town asset")
+	local cached = attempt == 1 and isfile(file)
+	if cached and readfile then
+		local ok,bytes = pcall(readfile,file)
+		cached = ok and valid(bytes)
+	end
+	if not cached then
+		local bytes = game:HttpGet(repo .. "assets/town/" .. name .. (attempt == 1 and "" or "?retry=2"))
+		assert(valid(bytes), "Incomplete town asset")
+		if skipped or not gui.Parent then return end
 		writefile(file,bytes)
 	end
-	return getcustomasset(file)
+	local url = getcustomasset(file)
+	assert(type(url) == "string" and #url > 0)
+	return url
 end
 
 local function preload(image)
@@ -71,60 +83,75 @@ local function intro()
 	for _, folder in {"404",cache} do
 		if not isfolder(folder) then makefolder(folder) end
 	end
-	local nextId, count, failed = -2, 0, false
-	local deadline = os.clock()+240
-	for _ = 1,6 do
+	local count,active,pending = 0,0,{}
+	local function request(i,attempt)
+		local job = {attempt=attempt,expires=os.clock()+5}
+		pending[i] = job
+		active += 1
 		task.spawn(function()
-			while nextId < sheetCount and not skipped and not failed and os.clock()<deadline do
-				local i = nextId
-				nextId += 1
-				local ok, url = pcall(asset, i == -2 and "heading" or i == -1 and "home" or i)
-				if ok then
-					sheets[i] = url
-				else
-					failed = true
-					warn("[404] asset failed", i, url)
-				end
-				count += 1
-			end
+			local ok,url = pcall(asset,i == -2 and "heading" or i == -1 and "home" or i,attempt)
+			if pending[i] ~= job then return end
+			if not ok or not url then job.expires = 0; return end
+			sheets[i],pending[i] = url,nil
+			active -= 1
+			count += 1
 		end)
 	end
-	while count < total and not failed and not skipped and os.clock()<deadline do
-		label.Text = ("404    %02d / %d    click to skip"):format(count,total)
+	local nextId = -2
+	local deadline = os.clock()+240
+	while (nextId < sheetCount or active > 0) and not skipped and os.clock()<deadline do
+		local status = "loading"
+		for i,job in pending do
+			if os.clock() >= job.expires then
+				active -= 1
+				pending[i] = nil
+				if job.attempt == 1 then request(i,2) else warn("[404] Missing town image",i) end
+			elseif job.attempt == 2 then status = "retry "..i end
+		end
+		for _ = 1,8 do
+			if active >= 6 or nextId >= sheetCount then break end
+			request(nextId,1)
+			nextId += 1
+		end
+		label.Text = ("404    %s    %02d / %d    click to skip"):format(status,count,total)
 		render:Wait()
 	end
-	if count < total or failed or skipped then
-		warn("[404] download stopped", count, total, "failed:", failed, "skipped:", skipped)
-		return
+	pending = {}
+	if skipped then return end
+	if sheets[-2] then
+		heading.Image = sheets[-2]
+		preload(heading)
 	end
-	heading.Image = sheets[-2]
-	preload(heading)
+	-- Keep the timeline intact if an individual sheet was unavailable.
+	local nearest
+	for i = sheetCount-1,0,-1 do
+		nearest = sheets[i] or nearest
+		sheets[i] = nearest
+	end
+	if not nearest then return end
+	for i = 1,sheetCount-1 do sheets[i] = sheets[i] or sheets[i-1] end
 	local function queue(image,id)
 		if id >= sheetCount then return end
 		image.Image = sheets[id]
 		preload(image)
 	end
 	for i,image in buffers do queue(image,i-1) end
-	-- Give the first frames a moment, then play even if IsLoaded never turns true.
-	deadline = os.clock()+3
-	while not (heading.IsLoaded and buffers[1].IsLoaded) and os.clock()<deadline do
-		if skipped then return end
-		render:Wait()
-	end
-	warn("[404] starting playback, loaded:", heading.IsLoaded, buffers[1].IsLoaded)
-	label.Visible = false
 	local t, last, current = 0, os.clock(), -1
 	local stalled
 	while not skipped do
 		local n = math.min(191,math.floor(t*24))
 		local id = math.floor(n/2)
 		local nextImage = buffers[id%#buffers+1]
-		if current ~= id and not nextImage.IsLoaded and os.clock()-(stalled or os.clock()) < .25 then
+		if current ~= id and not nextImage.IsLoaded and os.clock()-(stalled or os.clock()) < (front and .55 or 2) then
 			stalled = stalled or os.clock()
+			if not front then
+				label.Text = ("404    %d / %d    preparing frame %d    click to skip"):format(count,total,n+1)
+			end
 			render:Wait()
 			last = os.clock()
 			continue
 		end
+		label.Visible = false
 		stalled = nil
 		nextImage.Position = UDim2.fromScale(0,-(n%2))
 		if current ~= id then
@@ -142,7 +169,7 @@ local function intro()
 		local w = cover + (.8*fit-cover)*u*u*(3-2*u)
 		card.Size = UDim2.fromOffset(math.ceil(w),math.ceil(w*9/16))
 		-- Keep the type inside the visible area even on ultrawide displays.
-		heading.Visible = t < 4.65
+		heading.Visible = sheets[-2] ~= nil and t < 4.65
 		if heading.Visible then
 			local width = math.min(view.X*.65,view.Y*512/900)
 			heading.Size = UDim2.fromOffset(width,width*640/1024)
@@ -160,6 +187,7 @@ local ok, problem = pcall(intro)
 if not ok then warn("[404] Town intro skipped",problem) end
 label.Visible = false
 heading.Visible = false
+if skipped or not front then gui:Destroy() end
 local opened, window = pcall(UI.new,{
 	tagId = "town", startHome = true, homeArt = sheets[-1],
 	tabs = {
