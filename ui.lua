@@ -361,6 +361,7 @@ function UI.new(def)
 				WD[i] = fbm(x * 4.5 - T * 0.05, y * 4.5 + T * 0.02) - 0.5
 			end
 		end
+		local warming = def.signalIntro ~= nil
 		function fog.size()
 			local S = 8 * C
 			cols, rows = math.ceil(W / S), math.ceil(H / S)
@@ -379,8 +380,16 @@ function UI.new(def)
 					MK[i] = smooth(0.028, 0.12, sqrt(a * a + b * b))
 				end
 			end
-			drift(1, n)
+			if warming then
+				for first = 1, n, 160 do
+					drift(first, min(first + 159, n))
+					RunService.Heartbeat:Wait()
+				end
+			else
+				drift(1, n)
+			end
 			for j = 1, max(#tiles, cols * rows) do
+				if warming and j % 96 == 0 then RunService.Heartbeat:Wait() end
 				local t = tiles[j]
 				if j > cols * rows then t[1].Visible, t[2] = false, false; continue end
 				if not t then
@@ -392,7 +401,7 @@ function UI.new(def)
 			local side = floor(1024 / S) * S
 			mask.Image, mask.TileSize = A.img["mask_" .. C], UDim2.fromOffset(side, side)
 			mask.Size = UDim2.fromOffset(math.ceil(W / side) * side, math.ceil(H / side) * side)
-			odd = false
+			odd, warming = false, false
 		end
 		function fog.ripple(x, y)
 			fog.ri = fog.ri % 4 + 1
@@ -757,6 +766,10 @@ function UI.new(def)
 		showMarks(1)
 		title.e, title.on = 0, true
 		drawTitle(); drawTabs()
+		if fromIntro == true and def.signalIntro then
+			showHome(true)
+			return
+		end
 		play(homeParts(), x, y, fromIntro ~= true, fromIntro == true and 0 or 0.45, 1, fromIntro == true and 1.35 or 2.5, function() showHome(true) end)
 		run.first = true
 		title.hit.Visible = false
@@ -1416,13 +1429,26 @@ function UI.new(def)
 		if camera then camera:Disconnect() end
 		camera = on(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), function() if win.alive then pos = nil; fit() end end)
 	end
+	win.draw = D
+	local beforeFit = viewport()
+	fit()
 	on(workspace:GetPropertyChangedSignal("CurrentCamera"), function() if workspace.CurrentCamera then watch() end end)
 	watch()
-
-	win.draw = D
-	fit()
+	if def.signalIntro and viewport() ~= beforeFit then pos = nil; fit() end
 	if def.startHome then gate.enter(true) end
+	local handoff = def.signalIntro
 	on(RunService.RenderStepped, function(dt)
+		if handoff then
+			local alpha = handoff.alpha
+			for _, glyph in title.big do glyph.ImageTransparency = 1-alpha end
+			for _, tab in tabs.list do
+				tab.label.TextTransparency = 1-alpha
+				tab.hit.Visible = alpha >= 1
+			end
+			tabs.under.BackgroundTransparency = 1-alpha
+			if homeArt then homeArt.ImageTransparency = 1-alpha end
+			if alpha >= 1 then handoff = nil end
+		end
 		if homeArt then homeArt.Visible = mode == "home" end
 		dt = min(dt, 0.05)
 		for key, a in table.clone(anims) do
@@ -1447,7 +1473,12 @@ function UI.new(def)
 		end
 		fog.step(dt)
 	end)
-	fade(1)
+	if def.signalIntro then
+		box.Parent = gui
+		fader.GroupTransparency = 0
+	else
+		fade(1)
+	end
 	return win
 end
 
