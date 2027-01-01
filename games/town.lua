@@ -113,9 +113,11 @@ end
 -- Build the actual window under the opaque film. No HTTP or UI setup on the last frame.
 local uiDone, opened, window, readyAt
 local function openHome()
-	local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
+	-- Keep artwork URLs stable and version the window and its editor independently.
+	local UI = loadstring(game:HttpGet("https://raw.githubusercontent.com/Yoki-sa/404/088769c488680b7ac25eeaa0baf22af0859720f5/ui.lua"), "@404/ui.lua")()
 	while sheets[-1] == nil and not skipped do render:Wait() end
 	return UI.new({
+		tagRevision = "aa9669de0a8626c07b5c1ca3d80bb412730a4da5",
 		tagId = "town", startHome = true, homeArt = sheets[-1] or nil,
 		tabs = {
 			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
