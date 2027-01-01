@@ -50,12 +50,9 @@ local function linear(x) return x end
 ------------------------------------------------------------------------------------------ files
 -- pictures and fonts come from the repo once and stay in the executor's workspace
 
-local loaded
-local function files(staged)
-	if loaded then return loaded end
+local loaded, signalAssets
+local function fetch(names, staged)
 	assert(writefile and getcustomasset and isfile, "[404] this executor has no writefile / getcustomasset / isfile")
-	local names = { "data.json", "sans.ttf", "num.ttf", "fog.png", "dots.png", "title.png", "cursor.png" }
-	for c = 3, 12 do names[#names + 1] = "mask_" .. c .. ".png" end
 	local acc = ""
 	for part in string.gmatch(DIR, "[^/]+") do
 		acc = acc == "" and part or acc .. "/" .. part
@@ -85,6 +82,13 @@ local function files(staged)
 	while left > 0 and os.clock() - since < 30 do task.wait() end
 	if bad or left > 0 then error("[404] couldn't download " .. (bad or "the window's files") .. ", run the script again", 0) end
 	if staged then staged.progress = .30 end
+end
+
+local function files(staged)
+	if loaded then return loaded end
+	local names = { "data.json", "sans.ttf", "num.ttf", "fog.png", "dots.png", "title.png", "cursor.png" }
+	for c = 3, 12 do names[#names + 1] = "mask_" .. c .. ".png" end
+	fetch(names, staged)
 
 	-- Register files in small batches. Only the current dot size needs a mask.
 	local function pause()
@@ -100,7 +104,7 @@ local function files(staged)
 		return Font.new(getcustomasset(path), Enum.FontWeight.Regular)
 	end
 	pause()
-	local d = HttpService:JSONDecode(readfile(DIR .. "/data.json"))
+	local d = signalAssets and signalAssets.data or HttpService:JSONDecode(readfile(DIR .. "/data.json"))
 	local out = { asc = d.asc, adv = {}, nadv = {}, tadv = d.tadv, slopes = d.slopes, lo = d.lo, hi = d.hi, levels = d.levels, dots = {}, glyphs = {}, big = {}, img = {} }
 	for k, v in d.adv do out.adv[tonumber(k)] = v; out.nadv[tonumber(k)] = v end
 	for k, v in d.nadv do out.nadv[tonumber(k)] = v end
@@ -136,7 +140,7 @@ local function files(staged)
 		local key = string.match(n, "^(.*)%.png$")
 		if key and not key:match("^mask_") then
 			pause()
-			out.img[key] = getcustomasset(DIR .. "/" .. n)
+			out.img[key] = key == "dots" and signalAssets and signalAssets.image or getcustomasset(DIR .. "/" .. n)
 		end
 	end
 	function out.mask(c)
@@ -152,6 +156,19 @@ end
 ------------------------------------------------------------------------------------------ window
 
 local UI = {}
+
+function UI.signalAssets()
+	if not signalAssets then
+		fetch({"data.json", "dots.png"})
+		signalAssets = { data = HttpService:JSONDecode(readfile(DIR .. "/data.json")), image = getcustomasset(DIR .. "/dots.png") }
+	end
+	return signalAssets
+end
+
+function UI.geometry(vp, part)
+	local k = min(vp.X * part / 1440, vp.Y * part / 810)
+	return k, round(1440*k), round(810*k), clamp(round(4.5*k), 3, 12)
+end
 
 function UI.new(def)
 	local tagId = def.tagId or def.slot or ("game_" .. tostring(game.PlaceId))
@@ -1292,9 +1309,9 @@ function UI.new(def)
 	function fit()
 		finish()
 		local vp, part = viewport(), full and 1 or part
-		k = min(vp.X * part / 1440, vp.Y * part / 810)
-		P, W, H = 16 * k, full and vp.X or round(1440 * k), full and vp.Y or round(810 * k)
-		C = clamp(round(4.5 * k), 3, 12)
+		k, W, H, C = UI.geometry(vp, part)
+		P = 16 * k
+		if full then W, H = vp.X, vp.Y end
 		D.k, D.P, D.W, D.H, D.C, D.ms = k, P, W, H, C, max(8, round(17 * k))
 		D.cw = game:GetService("TextService"):GetTextSize(string.rep("0", 100), D.ms, Enum.Font.RobotoMono, Vector2.new(1e5, 1e5)).X / 100
 		put()
