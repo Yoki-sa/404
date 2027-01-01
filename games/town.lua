@@ -1,4 +1,4 @@
--- Signal / 404. The loading mark and Signal share the same forty dots.
+-- Signal / 404. A compact halftone loading panel opens into the Home window.
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then return end
@@ -20,12 +20,12 @@ cover.ClipsDescendants,cover.Parent = true,gui
 local skipped,done,opened,window = false,false,false,nil
 cover.Activated:Connect(function() skipped=true end)
 
-local handoff={alpha=0,preparing=true,progress=0}
+local handoff={alpha=0,preparing=true,windowed=true,progress=0}
 local timing={assembly=0,transition=0}
 local preparingAt=os.clock()
 local repo="https://raw.githubusercontent.com/Yoki-sa/404/"
 local artRevision="bf38ba9fee08c575946f4410fd9936009c080604"
-local uiRevision="6a1d1bceb739eb03c06b620b80dd7b2268c75f57"
+local uiRevision="ab0cd111a7d59a950029ac3a7cee6704028b3021"
 local function image(name)
 	local path="404/town-v2/"..name
 	if not isfile(path) then
@@ -92,7 +92,7 @@ local function signal()
 		return g
 	end
 	local haze=glow(cover,.54,.44)
-	local function dot()
+	local function dot(parent)
 		local p=Instance.new("Frame")
 		p.AnchorPoint=Vector2.new(.5,.5)
 		p.BorderSizePixel=0
@@ -101,7 +101,7 @@ local function signal()
 		local round=Instance.new("UICorner")
 		round.CornerRadius=UDim.new(1,0)
 		round.Parent=p
-		p.Parent=cover
+		p.Parent=parent or cover
 		return p
 	end
 	local glyphs={"1001100110011111000100010001","0110100110011001100110010110"}
@@ -128,27 +128,112 @@ local function signal()
 		d[1]=dot()
 		glow(d[1],5.2,5.2)
 	end
-	local track=Instance.new("Frame")
-	track.Name="LoadingBar"
-	track.AnchorPoint=Vector2.new(.5,.5)
-	track.BorderSizePixel=0
-	track.BackgroundColor3=Color3.fromRGB(55,55,55)
-	track.Parent=cover
-	local fill=Instance.new("Frame")
-	fill.BorderSizePixel=0
-	fill.BackgroundColor3=white
-	fill.Parent=track
+	-- Sampled from the same 96 px Geist figures as Home's title reveal.
+	local figures={
+		{
+			"..............#.....",
+			".............###....",
+			"............####....",
+			"...........#####....",
+			"...........#####....",
+			"..........##.###....",
+			".........##..###....",
+			"........###..###....",
+			"........##...###....",
+			".......##....###....",
+			"......##.....###....",
+			".....###.....###....",
+			".....##......###....",
+			"....##.......###....",
+			"...##........###....",
+			"..###........###....",
+			"..################..",
+			".#################..",
+			".............###....",
+			".............###....",
+			".............###....",
+			".............###....",
+			".............###....",
+			"..............#.....",
+		},
+		{
+			"........#####.......",
+			"......#########.....",
+			".....###....####....",
+			"....##........##....",
+			"...###.........##...",
+			"...##..........##...",
+			"...##...........##..",
+			"..##............##..",
+			"..##............##..",
+			"..##............##..",
+			"..##............##..",
+			"..##............###.",
+			"..##............###.",
+			"..##............##..",
+			"..##............##..",
+			"..##............##..",
+			"..##............##..",
+			"..###...........##..",
+			"...##..........###..",
+			"...##..........##...",
+			"....##........###...",
+			"....###......###....",
+			".....##########.....",
+			".......######.......",
+		},
+	}
+	local panel=Instance.new("CanvasGroup")
+	panel.Name="SignalLoader"
+	panel.BackgroundTransparency=1
+	panel.AnchorPoint=Vector2.new(.5,.5)
+	panel.Position=UDim2.fromScale(.5,.5)
+	panel.Size=UDim2.fromOffset(480,270)
+	panel.Parent=cover
+	local zoom=Instance.new("UIScale")
+	zoom.Parent=panel
+	local bloom=Instance.new("ImageLabel")
+	bloom.BackgroundTransparency=1
+	bloom.AnchorPoint=Vector2.new(.5,.5)
+	bloom.Position=UDim2.fromOffset(240,114)
+	bloom.Size=UDim2.fromOffset(430,218)
+	bloom.Parent=panel
+	local function point(x,y,size,opacity)
+		local p=dot(panel)
+		p.Position=UDim2.fromOffset(x,y)
+		p.Size=UDim2.fromOffset(size,size)
+		p.BackgroundTransparency=1-opacity
+		return p
+	end
+	for j,k in {1,2,1} do
+		for row,line in figures[k] do
+			for col=1,#line do
+				if line:sub(col,col)=="#" then
+					point(240+(j-2)*84+(col-10.5)*4,114+(row-12.5)*4,3,1)
+				end
+			end
+		end
+	end
+	local bar={}
+	for i=1,64 do bar[i]=point(240+(i-32.5)*4,198,2,.26) end
+	local function panelSize(view)
+		return math.min(1.3,view.X/1040,view.Y/650)
+	end
 	local shown=0
 	local function loading(dt)
-		local view=gui.AbsoluteSize
-		local fit=math.max(1,math.min(view.X,view.Y*16/9))
-		local unit=fit/72
-		track.Position=UDim2.new(.5,0,.5,unit*3)
-		track.Size=UDim2.fromOffset(math.round(13*unit),math.max(2,math.round(unit*.12)))
+		local z=panelSize(gui.AbsoluteSize)
+		if halo and bloom.Image~=halo then bloom.Image=halo end
+		bloom.ImageTransparency=.85+.025*cos((os.clock()-preparingAt)*4)
+		zoom.Scale=z
+		cover.Size=UDim2.fromOffset(math.round(480*z),math.round(270*z))
 		shown+=math.max(0,handoff.progress-shown)*(1-math.exp(-dt*14))
 		if handoff.progress==1 and shown>.996 then shown=1 end
-		fill.Size=UDim2.fromScale(shown,1)
-		for _,d in dots do place(d[1],d[2],d[3]-.95,.34,1,unit) end
+		for i,p in bar do
+			local ink=math.clamp(shown*64-i+1,0,1)
+			p.BackgroundTransparency=.74*(1-ink)
+			local size=2+ink
+			p.Size=UDim2.fromOffset(size,size)
+		end
 	end
 	gui.Enabled=true
 	loading(0)
@@ -156,6 +241,19 @@ local function signal()
 	render:Wait()
 	handoff.progress=.05
 	prepare()
+	-- Taper the halftone into the outer corners, leaving black around the mark.
+	for row=0,43 do
+		if row%8==0 then render:Wait() end
+		for col=0,13 do
+			local y=row*6+6
+			local density=(1-col/14)^2*(.25+.75*(.5+.5*sin(row*.21+col*.28)))
+			if ((row*7+col*13)%31)/31<density then
+				local x=6+col*6
+				point(x,y,2,density*.54)
+				point(480-x,270-y,2,density*.54)
+			end
+		end
+	end
 	for i=1,48 do
 		if i%12==1 then render:Wait() end
 		dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
@@ -185,10 +283,6 @@ local function signal()
 	deadline=os.clock()+2
 	while not warmed and os.clock()<deadline do render:Wait() end
 	handoff.progress=.97
-	handoff.preparing=false
-	-- Submit the first Home draw under the opaque cover.
-	render:Wait()
-	render:Wait()
 	handoff.progress=1
 	while shown<1 do render:Wait() end
 	progressConnection:Disconnect()
@@ -207,9 +301,13 @@ local function signal()
 		clock+=math.min(gap,1/30)
 		previous=elapsed
 		local t=clock
-		local launch=ease(t/.36)
-		track.BackgroundTransparency=launch
-		fill.BackgroundTransparency=launch
+		local launch=ease(t/.46)
+		if panel.Visible then
+			panel.GroupTransparency=ease(t/.34)
+			zoom.Scale=panelSize(gui.AbsoluteSize)*(1+.74*launch)
+			if t>=.34 then panel.Visible=false end
+		end
+		if launch>=1 then handoff.preparing=false end
 		local exit=t-1.53
 		local shrink=ease((exit+.28)/.72)
 		local fade=ease((exit-.28)/.69)
@@ -225,8 +323,9 @@ local function signal()
 		handoff.alpha=ease((exit-.36)/.54)
 		local view=gui.AbsoluteSize
 		local fit=math.max(1,math.min(view.X,view.Y*16/9))
-		local w=math.round(view.X+(.8*fit-view.X)*shrink)
-		local h=math.round(view.Y+(.45*fit-view.Y)*shrink)
+		local initial=480*panelSize(view)
+		local w=math.round(initial+(.8*fit-initial)*launch)
+		local h=math.round(w*9/16)
 		cover.Size=UDim2.fromOffset(w,h)
 		cover.BackgroundTransparency=fog+(1-fog)*fade
 		-- Match the centers of Home's three Geist figures, 0.57 em apart.
@@ -247,7 +346,7 @@ local function signal()
 			if fall>=1 then d[1]:Destroy(); d[1]=nil; continue end
 			local x=d[2]+d[4]*approach+fall*(.34+.28*sin(index*1.79))
 			local y=d[3]+d[5]*approach+fall*.32*cos(index*2.2)-rise/scale
-			local strength=(1-.32*approach)*(1-fall)*(1-fade)
+			local strength=ease((t-.07)/.26)*(1-.32*approach)*(1-fall)*(1-fade)
 			local wave=idle*(.5+.5*cos(5*t-.65*d[2]-.18*d[3]))^5
 			local unit=fit/72
 			local dotScale=unit+(scale-unit)*expand
