@@ -1,5 +1,6 @@
 // NODE_PATH should include playwright-core. Run node tools/town.cjs with Chrome installed.
 const fs=require('fs'),path=require('path'),{chromium}=require('playwright-core')
+const pack=require('./town-png.cjs')
 const root=path.join(__dirname,'..'),out=path.join(root,'assets/town')
 fs.mkdirSync(out,{recursive:true})
 async function exportArt(){
@@ -26,18 +27,44 @@ async function exportArt(){
       if(!field.ok||$('field').width!==896)throw Error([field.ok,$('field').width,innerWidth,innerHeight].join(','))
     })
     const save=(file,url)=>fs.writeFileSync(path.join(out,file+'.png'),Buffer.from(url.split(',')[1],'base64'))
-    for(let i=0;i<96;i++){
-      save(i,await p.evaluate(i=>{
+    const folder=path.join(out,'60')
+    fs.mkdirSync(folder,{recursive:true})
+    let batch=[],bytes=0
+    for(let i=0;i<240;i++){
+      const url=await p.evaluate(i=>{
         const sheet=document.createElement('canvas')
         sheet.width=896;sheet.height=1008
         const pen=sheet.getContext('2d')
         for(let j=0;j<2;j++){
-          drawAt(Math.min(7.90,(2*i+j)/24))
+          drawAt(Math.min(7.91,(2*i+j)/60))
           pen.drawImage($('field'),0,504*j)
         }
+        window.reference=sheet
         return sheet.toDataURL()
-      },i))
+      },i)
+      const png=pack(Buffer.from(url.split(',')[1],'base64'))
+      const equal=await p.evaluate(async data=>{
+        const check=new Image()
+        check.src='data:image/png;base64,'+data
+        await check.decode()
+        const a=reference.getContext('2d')
+        const before=a.getImageData(0,0,896,1008).data
+        a.drawImage(check,0,0)
+        const after=a.getImageData(0,0,896,1008).data
+        for(let k=0;k<before.length;k++)if(before[k]!==after[k])return false
+        return true
+      },png.toString('base64'))
+      if(!equal)throw Error('Pixel mismatch in sheet '+i)
+      batch.push(Buffer.from(String(png.length).padStart(8,'0')),png)
+      if(batch.length===16){
+        const data=Buffer.concat(batch)
+        fs.writeFileSync(path.join(folder,Math.floor(i/8)+'.bin'),data)
+        bytes+=data.length
+        batch=[]
+      }
     }
+    console.log('480 frames checked. Animation bytes:',bytes)
+    if(!process.argv.includes('--static'))return
     save('heading',await p.evaluate(()=>{
       film.width=1024;film.height=640
       ctx.setTransform(2,0,0,2,-1088,0)
