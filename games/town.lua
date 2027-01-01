@@ -3,8 +3,6 @@ local repo = "https://raw.githubusercontent.com/Yoki-sa/404/97acd9cdd8856288b951
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
-local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
-if core:FindFirstChild(introName) then return end
 local render = game:GetService("RunService").RenderStepped
 local content = game:GetService("ContentProvider")
 local cache = "404/town-v2"
@@ -27,7 +25,7 @@ card.Parent = gui
 -- Each texture holds two frames. Crop by proportion even at lower texture quality.
 local buffers = {}
 local front
-for i = 1,8 do
+for i = 1,12 do
 	local image = Instance.new("ImageLabel")
 	image.Size = UDim2.fromScale(1,2)
 	image.BackgroundTransparency = 1
@@ -53,7 +51,7 @@ local function valid(bytes)
 	return type(bytes) == "string" and bytes:sub(1,8) == "\137PNG\r\n\26\n" and bytes:sub(-8,-5) == "IEND"
 end
 
-local function asset(id,attempt)
+local function asset(id,attempt,job)
 	local name = tostring(id) .. ".png"
 	local revised = type(id) == "number" and id >= 65 and id <= 86
 	local printArt = id == "heading" or (type(id) == "number" and id < 79)
@@ -66,8 +64,9 @@ local function asset(id,attempt)
 	if not cached then
 		local bytes = game:HttpGet(repo .. "assets/town/" .. name .. (attempt == 1 and "" or "?retry=2"))
 		assert(valid(bytes), "Incomplete town asset")
-		if skipped or not gui.Parent then return end
+		if job.retired or skipped or not gui.Parent then return end
 		writefile(file,bytes)
+		job.bytes = #bytes
 	end
 	local url = getcustomasset(file)
 	assert(type(url) == "string" and #url > 0)
@@ -80,131 +79,171 @@ local function preload(image)
 	end)
 end
 
+-- Build the actual window under the opaque film. No HTTP or UI setup on the last frame.
+local uiDone, opened, window, readyAt
+local function openHome()
+	local UI = loadstring(game:HttpGet(repo .. "ui.lua"))()
+	while sheets[-1] == nil and not skipped do render:Wait() end
+	return UI.new({
+		tagId = "town", startHome = true, homeArt = sheets[-1] or nil,
+		tabs = {
+			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
+			{ name = "Sound", toggles = {{"Mute",false}}, sliders = {{"Volume",0,100,60,"%"}} },
+			{ name = "Controls", toggles = {{"Invert Y",false}}, sliders = {{"Sensitivity",1,100,40,"%"}} },
+		},
+	})
+end
+task.spawn(function()
+	opened,window = pcall(openHome)
+	readyAt,uiDone = os.clock(),true
+end)
+
+local function ease(x)
+	x = math.clamp(x,0,1)
+	return x*x*(3-2*x)
+end
+
 local function intro()
 	for _, folder in {"404",cache} do
 		if not isfolder(folder) then makefolder(folder) end
 	end
 	local count,active,pending = 0,0,{}
+	local nextId, prefix = -2,0
+	local start, received = os.clock(),0
 	local function request(i,attempt)
 		local job = {attempt=attempt,expires=os.clock()+5}
 		pending[i] = job
 		active += 1
 		task.spawn(function()
-			local ok,url = pcall(asset,i == -2 and "heading" or i == -1 and "home" or i,attempt)
-			if pending[i] ~= job then return end
+			local ok,url = pcall(asset,i == -2 and "heading" or i == -1 and "home" or i,attempt,job)
+			if job.retired or skipped then return end
 			if not ok or not url then job.expires = 0; return end
 			sheets[i],pending[i] = url,nil
+			received += job.bytes or 0
 			active -= 1
 			count += 1
 		end)
 	end
-	local nextId = -2
-	local deadline = os.clock()+240
-	while (nextId < sheetCount or active > 0) and not skipped and os.clock()<deadline do
-		local status = "loading"
+	local function pump()
+		local now=os.clock()
 		for i,job in pending do
-			if os.clock() >= job.expires then
+			if now >= job.expires then
+				job.retired=true
 				active -= 1
 				pending[i] = nil
-				if job.attempt == 1 then request(i,2) else warn("[404] Missing town image",i) end
-			elseif job.attempt == 2 then status = "retry "..i end
+				if job.attempt == 1 then
+					request(i,2)
+				else
+					sheets[i]=false
+					warn("[404] Missing town image",i)
+				end
+			end
 		end
-		for _ = 1,8 do
-			if active >= 6 or nextId >= sheetCount then break end
+		-- Bound synchronous filesystem work per display tick as well as HTTP concurrency.
+		local budget=now+.003
+		for _=1,12 do
+			if active>=8 or nextId>=sheetCount or os.clock()>budget then break end
 			request(nextId,1)
-			nextId += 1
+			nextId+=1
 		end
-		label.Text = ("404    %s    %02d / %d    click to skip"):format(status,count,total)
-		render:Wait()
+		while prefix<sheetCount and sheets[prefix]~=nil do prefix+=1 end
+		if sheets[-2] and heading.Image~=sheets[-2] then
+			heading.Image=sheets[-2]
+			preload(heading)
+		end
 	end
-	pending = {}
-	if skipped then return end
-	if sheets[-2] then
-		heading.Image = sheets[-2]
-		preload(heading)
+	local assigned={}
+	local function prime(id)
+		for j=id,math.min(id+#buffers-1,sheetCount-1) do
+			local image=buffers[j%#buffers+1]
+			if image~=front and assigned[image]~=j and sheets[j] then
+				assigned[image]=j
+				image.Image=sheets[j]
+				preload(image)
+			end
+		end
 	end
-	-- Keep the timeline intact if an individual sheet was unavailable.
-	local nearest
-	for i = sheetCount-1,0,-1 do
-		nearest = sheets[i] or nearest
-		sheets[i] = nearest
-	end
-	if not nearest then return end
-	for i = 1,sheetCount-1 do sheets[i] = sheets[i] or sheets[i-1] end
-	local function queue(image,id)
-		if id >= sheetCount then return end
-		image.Image = sheets[id]
-		preload(image)
-	end
-	for i,image in buffers do queue(image,i-1) end
-	local t, last, current = 0, os.clock(), -1
-	local stalled
+	-- Most bytes are in the final splash. On a cold cache budget for that burst
+	-- using measured aggregate throughput, without delaying a warm launch.
 	while not skipped do
-		local n = math.min(191,math.floor(t*24))
-		local id = math.floor(n/2)
-		local nextImage = buffers[id%#buffers+1]
-		if current ~= id and not nextImage.IsLoaded and os.clock()-(stalled or os.clock()) < (front and .55 or 2) then
-			stalled = stalled or os.clock()
-			if not front then
-				label.Text = ("404    %d / %d    preparing frame %d    click to skip"):format(count,total,n+1)
-			end
-			render:Wait()
-			last = os.clock()
-			continue
-		end
-		label.Visible = false
-		stalled = nil
-		nextImage.Position = UDim2.fromScale(0,-(n%2))
-		if current ~= id then
-			nextImage.ImageTransparency, nextImage.ZIndex = 0, 1
-			if front then
-				front.ImageTransparency, front.ZIndex = .999, 0
-				queue(front,current+#buffers)
-			end
-			front,current = nextImage,id
-		end
-		local view = gui.AbsoluteSize
-		local u = math.clamp((t-6.18)/1.74,0,1)
-		local cover = math.max(view.X,view.Y*16/9)
-		local fit = math.min(view.X,view.Y*16/9)
-		local w = cover + (.8*fit-cover)*u*u*(3-2*u)
-		card.Size = UDim2.fromOffset(math.ceil(w),math.ceil(w*9/16))
-		-- Keep the type inside the visible area even on ultrawide displays.
-		heading.Visible = sheets[-2] ~= nil and t < 4.65
-		if heading.Visible then
-			local width = math.min(view.X*.65,view.Y*512/900)
-			heading.Size = UDim2.fromOffset(width,width*640/1024)
-			heading.Position = UDim2.new(.5,0,.5,-view.Y/2)
-			heading.ImageTransparency = math.max(1-t/.6,(t-4.43)/.22,0)
-		end
-		if t >= 8 then break end
+		pump()
+		prime(0)
+		local elapsed=math.max(.01,os.clock()-start)
+		local remaining=math.max(0,30174224-received)
+		local enough=received==0 or remaining*elapsed<received*6.3
+		if prefix==sheetCount or (prefix>=12 and enough and sheets[-2]~=nil) then break end
+		label.Text=("404    buffering    %02d / %d    click to skip"):format(count,total)
 		render:Wait()
-		local now = os.clock()
-		t += math.min(now-last,1/15)
-		last = now
+	end
+	local t,last,current=0,os.clock(),-1
+	local stalled,fadeStart
+	while not skipped do
+		if prefix<sheetCount or active>0 then pump() end
+		local n=math.min(191,math.floor(t*24))
+		local id=math.floor(n/2)
+		prime(id)
+		local nextImage=buffers[id%#buffers+1]
+		local waiting=assigned[nextImage]~=id or not nextImage.IsLoaded
+		if current~=id and waiting and sheets[id]~=false then
+			stalled=stalled or os.clock()
+			if not front then label.Text=("404    preparing    %d / %d    click to skip"):format(count,total) end
+			-- Never block the Home dissolve on a late texture. Keep the last
+			-- complete sheet visible until a newer one is ready.
+			local limit = not front and 2 or t < 7.36 and .65 or 0
+			if os.clock()-stalled < limit then
+				render:Wait()
+				last=os.clock()
+				continue
+			end
+		end
+		stalled=nil
+		if assigned[nextImage]==id and (nextImage.IsLoaded or not front or current==id) then
+			label.Visible=false
+			nextImage.Position=UDim2.fromScale(0,-(n%2))
+			if current~=id then
+				if front then front.ImageTransparency,front.ZIndex=.999,0 end
+				front,current=nextImage,id
+				front.ImageTransparency,front.ZIndex=0,1
+			end
+		end
+		local view=gui.AbsoluteSize
+		local u=ease((t-6.18)/1.18)
+		local cover=math.max(view.X,view.Y*16/9)
+		local fit=math.min(view.X,view.Y*16/9)
+		local w=cover+(.8*fit-cover)*u
+		local width,height=math.round(w),math.round(w*9/16)
+		card.AnchorPoint=Vector2.zero
+		card.Position=UDim2.fromOffset(math.round((view.X-width)/2),math.round((view.Y-height)/2))
+		card.Size=UDim2.fromOffset(width,height)
+		heading.Visible=not not sheets[-2] and t<4.65
+		if heading.Visible then
+			local span=math.min(view.X*.65,view.Y*512/900)
+			heading.Size=UDim2.fromOffset(span,span*640/1024)
+			heading.Position=UDim2.new(.5,0,.5,-view.Y/2)
+			heading.ImageTransparency=math.max(1-t/.6,(t-4.43)/.22,0)
+		end
+		if t>=7.36 and uiDone then
+			if not opened or not front then return end
+			if os.clock()-readyAt>=.55 then
+				fadeStart=fadeStart or os.clock()
+				local mix=ease((os.clock()-fadeStart)/.64)
+				-- The PNG is opaque. Remove the black backplate before blending,
+				-- otherwise two simultaneous alpha changes cause a brightness dip.
+				card.BackgroundTransparency=1
+				front.ImageTransparency=mix
+				if mix>=1 then return end
+			end
+		end
+		render:Wait()
+		local now=os.clock()
+		t=math.min(8,t+math.min(now-last,1/15))
+		last=now
 	end
 end
-local ok, problem = pcall(intro)
-if not ok then warn("[404] Town intro skipped",problem) end
-label.Visible = false
-heading.Visible = false
-if skipped or not front then gui:Destroy() end
-local opened, window = pcall(UI.new,{
-	tagId = "town", startHome = true, homeArt = sheets[-1],
-	tabs = {
-		{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
-		{ name = "Sound", toggles = {{"Mute",false}}, sliders = {{"Volume",0,100,60,"%"}} },
-		{ name = "Controls", toggles = {{"Invert Y",false}}, sliders = {{"Sensitivity",1,100,40,"%"}} },
-	},
-})
-if opened and not skipped and front then
-	local start = os.clock()
-	repeat
-		render:Wait()
-		local a = math.min(1,(os.clock()-start)/.4)
-		front.ImageTransparency, card.BackgroundTransparency = a,a
-	until a >= 1
-end
+local ok,problem=pcall(intro)
+skipped=true
 gui:Destroy()
+if not ok then warn("[404] Town intro skipped",problem) end
+while not uiDone do render:Wait() end
 if not opened then error(window,0) end
 return window
