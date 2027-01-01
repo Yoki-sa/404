@@ -10,7 +10,9 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 ## Tags
 
-Open Tags to preview and customize your overhead card. **Sharing starts on**
+Click or tap your own tag to open the editor. A copy of your tag sits at
+the bottom left of Home for first person or when **Show my tag** is off.
+Other players' tags are display-only. **Sharing starts on**
 for players running the same script in the same server. Turn off **Share with
 this script** to disconnect and stay offline across games. To opt out before
 the first connection, set `getgenv().Tags404Offline = true` before loading.

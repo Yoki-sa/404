@@ -38,7 +38,7 @@ local function normalize(s)
 	return s
 end
 
-local function card(parent,A,player,s,instant,scale)
+local function card(parent,A,player,s,instant,scale,order)
 	local a,b=Color3.fromHex(s[15]),Color3.fromHex(s[16])
 	if s[9]==1 then b=a end
 	local speed=({.65,1,1.55})[s[13]]
@@ -50,16 +50,17 @@ local function card(parent,A,player,s,instant,scale)
 	local title="404 USER"
 	local first,second=title,name
 	if layout==3 then first,second=name,title end
-	local font=({A.sans,Font.fromEnum(Enum.Font.GothamBold),Font.fromEnum(Enum.Font.Code),Font.fromEnum(Enum.Font.RobotoMono)})[s[7]]
+	local font=({A.num,Font.fromEnum(Enum.Font.GothamBold),Font.fromEnum(Enum.Font.Code),Font.fromEnum(Enum.Font.RobotoMono)})[s[7]]
 	local pad=s[4]==3 and 19 or 14
-	local H=compact and 34 or 52
-	local W=compact and 132 or math.clamp(#name*8+2*pad+6,172,226)
+	local H=compact and 36 or 56
+	local reserve=trim==1 and not centered and not compact and 27 or 0
+	local W=compact and 140 or math.clamp(#name*8+2*pad+reserve,180,226)
 	local root=make("Frame",parent,{Size=offset(W,H),BackgroundTransparency=1,BorderSizePixel=0,
 		Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5)})
 	make("UIScale",root,{Scale=(scale or 1)*({.83,1,1.17})[s[11]]})
 	local tile=make("Frame",root,{Size=UDim2.fromScale(1,1),BorderSizePixel=0,
-		BackgroundColor3=s[5]==2 and a:Lerp(Color3.new(),.85) or Color3.fromRGB(10,10,10)})
-	local radius=({2,9,H/2})[s[4]]
+		BackgroundColor3=s[5]==2 and a:Lerp(Color3.new(),.88) or Color3.new()})
+	local radius=({0,9,H/2})[s[4]]
 	make("UICorner",tile,{CornerRadius=UDim.new(0,radius)})
 	local edge=make("UIStroke",tile,{Color=white,Thickness=1})
 	local glow
@@ -70,19 +71,37 @@ local function card(parent,A,player,s,instant,scale)
 	end
 	if s[5]==4 then make("UIGradient",tile,{Transparency=NumberSequence.new(0,.68)}) end
 	local gradients={make("UIGradient",edge,{})}
-	local accents,lines={},{}
+	local accents,lines,mist={},{},{}
+	local function threshold(x,y)
+		return order and (order[y%8*8+x%8+1]+.5)/64 or ((x*13+y*23)%29+.5)/29
+	end
 	local function bar(x,y,w,h,lum)
 		local obj=make("Frame",tile,{Position=offset(x,y),Size=offset(w,h),BackgroundColor3=white,BorderSizePixel=0})
 		table.insert(accents,{obj,lum,x/W})
 	end
 	if trim==1 then
-		-- An ordered halftone dissolves inward from the right margin.
-		for col=0,4 do
-			for row=-2,2 do
-				if (row*7+col*3)%11 < 10-col*2 then
-					bar(W-7-col*4,H/2+row*4,2,2,(5-col)*.075)
-				end
+		-- A miniature crop of Home's fog. Fade to black before the type.
+		local cols=compact and 6 or 10
+		local rows=compact and 7 or 11
+		for y=0,rows-1 do for x=0,cols-1 do
+			local dy=(y-(rows-1)/2)*4
+			local u,v=1-x/cols,1-math.abs(dy)/(H*.5)
+			local noise=A.map[(y*3+12)*A.mw+1+x*4]
+			local density=(.32+.68*noise)*u*(.45+.55*v)
+			local px=W-10-x*4
+			if threshold(x,y)<density then
+				local inset=math.max(0,radius-W+px+4)
+				local edgeY=math.max(0,math.abs(dy)+2-H/2+radius)
+				if inset*inset+edgeY*edgeY>radius*radius then continue end
+				local dot=make("ImageLabel",tile,{Image=A.img.dots,BackgroundTransparency=1,
+					ImageRectOffset=A.dots.c4,ImageRectSize=Vector2.new(4,4),Size=offset(4,4),
+					Position=offset(px,H/2+dy-2)})
+				table.insert(mist,{dot,(.22+.68*u)*v,px/W})
 			end
+		end end
+		if not compact then
+			local start=centered and W/2-10 or pad
+			bar(start,28,20,1,.52)
 		end
 	elseif trim==2 then
 		local inset=math.max(4,math.floor(radius*.45))
@@ -108,13 +127,14 @@ local function card(parent,A,player,s,instant,scale)
 		table.insert(lines,{obj,lum,x,y,width,size,center})
 	end
 	local left=pad
-	local width=W-left-pad
-	line(first,left,compact and H/2 or 17,width,font,14,1,centered or compact)
-	if not compact then line(second,left,36,width,A.sans,13,.73,centered) end
+	local width=W-left-pad-reserve
+	line(first,left,compact and H/2 or 16,width,font,15,1,centered or compact)
+	if not compact then line(second,left,40,width,second==title and A.num or A.sans,13,.68,centered) end
 	local function tint(c,d)
 		local seq=ColorSequence.new(c,d)
 		for _,g in gradients do g.Color=seq;g.Rotation=angle end
 		for _,v in accents do v[1].BackgroundColor3=c:Lerp(d,v[3]) end
+		for _,v in mist do v[1].ImageColor3=c:Lerp(d,v[3]) end
 		if glow then glow.Color=c end
 	end
 	tint(a,b)
@@ -145,13 +165,13 @@ local function card(parent,A,player,s,instant,scale)
 		end
 		for y=0,rows-1 do for x=0,cols-1 do
 			local rim=x==0 or x==cols-1 or y==0 or y==rows-1
-			local lum=grid[y*cols+x] or (rim and .54 or ((x*13+y*23)%9==0 and .22 or 0))
+			local rank=threshold(x,y)
+			local lum=grid[y*cols+x] or (rim and rank<.48 and .54 or (rank<.065 and .22 or 0))
 			if lum>0 then
 				local dot=make("ImageLabel",root,{BackgroundTransparency=1,Image=A.img.dots,
-					ImageRectOffset=A.dots.c4,ImageRectSize=Vector2.new(4,4),Size=offset(4,4),
+					ImageRectOffset=A.dots.s4,ImageRectSize=Vector2.new(4,4),Size=offset(4,4),
 					Position=offset(x*4,y*4),ImageColor3=a:Lerp(b,x/cols),ZIndex=2})
-				local seed=(x*31+y*17)%29
-				table.insert(dots,{dot,math.min(lum,1),.4*x/cols+.004*y+seed*.004,x*4,y*4,seed-14})
+				table.insert(dots,{dot,math.min(lum,1),.36*x/cols+.006*y+.12*rank,x*4,y*4,rank})
 			end
 		end end
 	end
@@ -159,7 +179,9 @@ local function card(parent,A,player,s,instant,scale)
 		t=math.clamp(t,0,1)
 		return t*t*(3-2*t)
 	end
-	local age,last=instant and 2 or 0,-1
+	-- Home warms with the window, then fades in without allocating a second
+	-- full set of reveal particles. Style changes still render immediately.
+	local age,last=instant=="fade" and .32 or instant and 2 or 0,-1
 	local shine=ColorSequence.new({ColorSequenceKeypoint.new(0,a),ColorSequenceKeypoint.new(.5,white),ColorSequenceKeypoint.new(1,b)})
 	local function frame(dt)
 		if not dots and s[8]==1 then return end
@@ -169,7 +191,8 @@ local function card(parent,A,player,s,instant,scale)
 		if dots then
 			local reveal=ease((age-.48)/.56)
 			tile.BackgroundTransparency=1-ease((age-.25)/.65)*opacity
-			edge.Transparency=1-reveal*(trim==2 and .22 or trim==3 and .34 or .72)
+			edge.Transparency=1-reveal*(trim==2 and .22 or trim==3 and .34 or .24)
+			for _,v in mist do v[1].ImageTransparency=1-v[2]*ease((age-.24-v[3]*.37)/.45) end
 			for _,v in accents do v[1].BackgroundTransparency=1-reveal*v[2] end
 			for _,v in lines do v[1].TextTransparency=1-v[2]*ease((age-(v[2]==1 and .55 or .69))/.46) end
 			if glow then glow.Transparency=1-.2*reveal end
@@ -177,7 +200,11 @@ local function card(parent,A,player,s,instant,scale)
 				local t=age-d[3]
 				local drift=1-ease(t/.42)
 				local flash=math.exp(-((t-.39)^2)*90)
-				d[1].Position=offset(d[4]+d[6]*drift,d[5]+math.sin(d[6])*10*drift)
+				d[1].Position=offset(d[4]+math.round((10+12*d[6])*drift),d[5]+math.round((d[6]-.5)*8*drift))
+				if t>.32 and not d[7] then
+					d[1].ImageRectOffset=A.dots.h4
+					d[7]=true
+				end
 				d[1].ImageTransparency=1-math.min(1,d[2]*(1+.6*flash))*ease(t/.18)*(1-ease((t-.43)/.48))
 			end
 			if age>1.5 then
@@ -207,7 +234,7 @@ local function decode(msg: string)
 	return normalize(result)
 end
 
-return function(id,A,gui)
+return function(id,A,gui,edit,order)
 	local env=getgenv and getgenv() or _G
 	local url=env.Tags404Relay or RELAY
 	local path="404/tags-v2.txt"
@@ -240,6 +267,37 @@ return function(id,A,gui)
 	local nextTry,lastSend,lastAck,retry=0,0,0,2
 	local peers,keys,plates={},{},{}
 	local pending=false
+	-- Both local copies share the same style. Keep the hit target on the
+	-- scaled card, not on the surrounding transparent billboard or frame.
+	local home={}
+	local function ownButton(root,localCopy)
+		if not edit then return end
+		local button=make("TextButton",root,{Name="EditMyTag",Text="",BackgroundTransparency=1,
+			Size=UDim2.fromScale(1,1),AutoButtonColor=false,Active=true,ZIndex=4})
+		local rule=make("ImageLabel",button,{BackgroundTransparency=1,Image=A.img.dots,
+			ImageRectOffset=Vector2.new(0,510),ImageRectSize=Vector2.new(root.Size.X.Offset-32,1),
+			Position=UDim2.new(0,16,1,-2),Size=UDim2.new(1,-32,0,1),Visible=false,ZIndex=5})
+		local function hover(v)
+			rule.Visible=v
+			if localCopy then home.hover=v end
+		end
+		button.MouseEnter:Connect(function() hover(true) end)
+		button.MouseLeave:Connect(function() hover(false) end)
+		button.Activated:Connect(function()
+			if not alive or not button.Parent then return end
+			hover(false)
+			edit()
+		end)
+	end
+	local function mount(host,k)
+		local initial=not home.root
+		if home.root then home.root:Destroy() end
+		home.host,home.scale,home.hover,home.code=host,k,false,table.concat(settings)
+		home.step,home.root=card(host,A,me,settings,initial and "fade" or true,k,order)
+		home.root.AnchorPoint=Vector2.new(0,1)
+		home.root.Position=UDim2.fromScale(0,1)
+		ownButton(home.root,true)
+	end
 	local function clear(player)
 		local p=plates[player]
 		if p then p.gui:Destroy(); plates[player]=nil end
@@ -336,6 +394,10 @@ return function(id,A,gui)
 	end
 	sync()
 	local function refresh()
+		if home.host and home.version~=profile.version then
+			home.version=profile.version
+			if home.code~=table.concat(settings) then mount(home.host,home.scale) end
+		end
 		local height=2.5
 		for _,window in env.Windows404 or {} do
 			if window.tags and window.tags.pageId==id then break end
@@ -353,11 +415,17 @@ return function(id,A,gui)
 			local p=plates[player]
 			local code=style and table.concat(style)
 			local update=p and p.head==head
-			if p and (p.head~=head or p.code~=code) then clear(player); p=nil end
+			if p and (not p.gui.Parent or p.head~=head or p.code~=code) then clear(player); p=nil end
 			if head and not p then
-				local board=make("BillboardGui",game:GetService("CoreGui"),{Name="404 Tag",Adornee=head,Size=offset(282,80),LightInfluence=0,
+				local own=player==me
+				local parent=me:FindFirstChildOfClass("PlayerGui")
+				if not parent then continue end
+				local board=make("BillboardGui",parent,{Name="404 Tag",Adornee=head,Size=offset(282,80),LightInfluence=0,
+					Active=own,ResetOnSpawn=false,
 					StudsOffsetWorldSpace=Vector3.new(0,height,0),MaxDistance=90,AlwaysOnTop=false})
-				plates[player]={gui=board,head=head,code=code,step=card(board,A,player,style,update)}
+				local step,root=card(board,A,player,style,update,nil,order)
+				if own then ownButton(root,false) end
+				plates[player]={gui=board,head=head,code=code,step=step}
 			elseif p and p.gui.StudsOffsetWorldSpace.Y~=height then
 				p.gui.StudsOffsetWorldSpace=Vector3.new(0,height,0)
 			end
@@ -382,6 +450,7 @@ return function(id,A,gui)
 			refresh()
 		end
 		for _,p in plates do p.step(dt) end
+		if home.host and home.host.Visible and gui.Enabled then home.step(dt) end
 	end)
 
 	local flush
@@ -412,7 +481,7 @@ return function(id,A,gui)
 		local animate,preview
 		local function replay(instant)
 			if preview then preview:Destroy() end
-			animate,preview=card(host,A,me,settings,instant==true,k*1.2)
+			animate,preview=card(host,A,me,settings,instant==true,k*1.2,order)
 		end
 		D.link(r,"Replay reveal",x,y+187*k,D.WHITE,function() replay() end)
 		D.rule(r,x,y+225*k,w,D.BASE)
@@ -623,7 +692,7 @@ return function(id,A,gui)
 			saved.Text=profile.error and "Local save unavailable" or "Stored on this device"
 		end
 	end
-	return {page=page,pageId=id,close=function()
+	return {page=page,pageId=id,mount=mount,hovered=function() return home.hover end,close=function()
 		if flush then flush() end
 		alive=false
 		tickConnection:Disconnect()

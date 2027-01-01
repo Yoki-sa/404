@@ -429,6 +429,12 @@ function UI.new(def)
 			if not odd and not flood then return end                -- 30 times a second is plenty for the rest
 
 			local live, home, opened, shift = fog.live * 0.34, fog.home, fog.open, fog.shift
+			-- Draw Signal in the same density field as Home, before the tile lookup.
+			local signal = def.signalIntro
+			local ink = signal and signal.ink or 0
+			local wave = signal and signal.wave or 0
+			local band = signal and signal.band or 0
+			local lift = signal and signal.lift or 0
 			local ax, ay, az = ptr[1], ptr[2], ptr[3] * 0.42
 			local rips = {}
 			for _, r in fog.rips do if r[3] < 1.6 then rips[#rips + 1] = r end end
@@ -437,6 +443,18 @@ function UI.new(def)
 				local carve = 1 + (HF[i] - 1) * home
 				carve = (carve + (SC[i] - carve) * opened) * (1 + (MK[i] - 1) * home)
 				d *= carve
+				if ink > 0 then
+					local x, y = QX[i], QY[i]+lift
+					local f = WD[i]*.047 + WX[i]*.018
+					local radius = sqrt(x*x + 2.55*y*y) + f
+					local rim = max(0,1-abs(radius-wave)/.052)
+					local echo = max(0,1-abs(radius-wave+.092)/.033)
+					local sweep = max(0,1-abs(x+.31*y+f-band)/.072)
+					local clear = smooth(.004,.078,edge(x,y,.163,.072))
+					local grain = .44+.56*clamp(d+WD[i]+.3,0,1)
+					local field = (.74*d + grain*(.77*rim*rim+.32*echo*echo+.48*sweep*sweep))*clear
+					d += (field-d)*ink
+				end
 				if az > 0.002 then
 					local a, b = (X[i] - ax) / W, (Y[i] - ay) / W
 					local e = (a * a + b * b) / 0.0032
@@ -647,12 +665,19 @@ function UI.new(def)
 	------------------------------------------------------------------------------ first screen, name, tabs, marks
 	local TABS, state, byName = { "Home" }, {}, {}
 	for _, t in def.tabs do TABS[#TABS + 1] = t.name; byName[t.name] = t end
+	local editTags, tagHost
 	if tagFactory and not byName.Tags then
-		local ok, tags = pcall(tagFactory, tagId, A, gui)
-		if ok then
+		local ok, tags = pcall(tagFactory, tagId, A, gui, function()
+			if editTags then editTags() end
+		end, BAYER)
+		if ok and type(tags) == "table" and tags.mount then
 			win.tags = tags
-			table.insert(TABS, "Tags")
+			-- The editor is a private page. Its only buttons are the local player's cards.
+			tagHost = new("Frame", { Name = "MyTag", Visible = false, BackgroundTransparency = 1 }, topL)
 			byName.Tags = { name = "Tags", page = tags.page }
+		elseif ok then
+			if type(tags) == "table" then call(tags.close) end
+			warn("[404] Update the Tags module to enable tag editing")
 		else
 			warn("[404] " .. tostring(tags))
 		end
@@ -713,6 +738,7 @@ function UI.new(def)
 		anim(label, 0.4, EASE, function(v) label.TextColor3 = from:Lerp(to, v) end)
 	end
 	local function pickTab(quick)
+		tabs.under.Visible = mode ~= "gate" and not (win.tags and at == "Tags")
 		for _, t in tabs.list do
 			local want = t.name == at and WHITE or DIM
 			if quick then t.label.TextColor3 = want else fadeColor(t.label, want) end
@@ -747,7 +773,7 @@ function UI.new(def)
 	local function showHome(v)
 		title.on = v
 		for _, t in tabs.list do t.label.Visible, t.hit.Visible = v, v end
-		tabs.under.Visible = v
+		tabs.under.Visible = v and not (win.tags and at == "Tags")
 		drawTitle()
 	end
 	local function fadeGate(to)
@@ -759,7 +785,7 @@ function UI.new(def)
 			gate.all[1].TextTransparency, gate.all[2].TextTransparency, gate.all[3].BackgroundTransparency = 1 - gate.a, 1 - gate.a, 1 - gate.a
 		end, function() for _, o in gate.all do o.Visible = to == 1 end end)
 	end
-	function gate.enter(fromIntro)
+	function gate.enter(fromIntro, direct)
 		if mode ~= "gate" then return end
 		local x, y = mouse()
 		mode, goal.live, goal.home = "home", 1, 1
@@ -773,7 +799,7 @@ function UI.new(def)
 		showMarks(1)
 		title.e, title.on = 0, true
 		drawTitle(); drawTabs()
-		if fromIntro == true and def.signalIntro then
+		if fromIntro == true and (def.signalIntro or direct) then
 			showHome(true)
 			return
 		end
@@ -1183,7 +1209,7 @@ function UI.new(def)
 		local was = at
 		at = name
 		pickTab()
-		goal.shift = (table.find(TABS, name) - 1) * 0.31
+		goal.shift = ((table.find(TABS, name) or #TABS + 1) - 1) * 0.31
 		fadePanel()
 		if name == "Home" then
 			goal.open = 0
@@ -1199,7 +1225,10 @@ function UI.new(def)
 		end)
 	end
 
-	function win:go(name) if byName[name] or name == "Home" then go(name) end end
+	function win:go(name)
+		if win.tags and name == "Tags" then return end
+		if byName[name] or name == "Home" then go(name) end
+	end
 	function win:at() return mode == "section" and at or nil end
 	-- draws the open page again: with a short dissolve, or at once (false if one is still running: try again later)
 	function D.turn(now)
@@ -1263,6 +1292,10 @@ function UI.new(def)
 		if def.fit then def.fit(D) end
 		fog.size()
 		place(grab, 0, 0, W, 2.4 * P)
+		if tagHost then
+			place(tagHost, 1.4 * P, H - 1.4 * P - 64*k, 268*k, 64*k)
+			win.tags.mount(tagHost, k)
+		end
 
 		gateL:ClearAllChildren()
 		gate.hit = hit(gateL, 2)
@@ -1347,6 +1380,7 @@ function UI.new(def)
 				if b.Visible and x >= p.X and y >= p.Y and x < p.X + s.X and y < p.Y + s.Y then ours = false end
 			end
 			if panel.over and panel.over.Parent then over = true end
+			if tagHost and tagHost.Visible and win.tags.hovered() then over = true end
 			for i = #hits, 1, -1 do
 				local b = hits[i]
 				if not b.Parent then table.remove(hits, i)
@@ -1384,6 +1418,7 @@ function UI.new(def)
 		if v == open then return end
 		open, win.open = v, v
 		letGo()
+		if not v and win.tags and at == "Tags" then go("Home") end
 		shield.Modal = open
 		if not v and icon ~= nil then UIS.MouseIconEnabled = icon; icon = nil end
 		fade(open and 1 or 0)
@@ -1444,19 +1479,55 @@ function UI.new(def)
 	if def.signalIntro and viewport() ~= beforeFit then pos = nil; fit() end
 	if def.startHome then gate.enter(true) end
 	local handoff = def.signalIntro
+	local wipe, matte = {}, nil
+	if handoff then
+		handoff.order = BAYER
+		-- Keep the game outside the window dark while the fog comes through.
+		matte = new("Frame", { Size = UDim2.fromScale(1,1), BackgroundColor3 = grey(0), ZIndex = 0 }, gui)
+		-- Feather the edge of the same diagonal sweep across the real Home type.
+		local ramp = NumberSequence.new({
+			NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(.28,0),
+			NumberSequenceKeypoint.new(.72,1), NumberSequenceKeypoint.new(1,1),
+		})
+		for i, glyph in title.big do
+			local g = Instance.new("UIGradient")
+			g.Rotation, g.Transparency, g.Parent = 16, ramp, glyph
+			wipe[i] = g
+			glyph.ImageTransparency = 1
+		end
+	end
+	editTags = function()
+		if not win.alive or handoff or at == "Tags" then return end
+		for _, w in all do if w ~= win and w.open then w:toggle(false) end end
+		win:toggle(true)
+		if mode == "gate" then gate.enter(true, true) end
+		if run and run.first then finish() end
+		fog.ripple(mouse())
+		go("Tags")
+	end
 	on(RunService.RenderStepped, function(dt)
 		if handoff then
 			local alpha = handoff.alpha
-			for _, glyph in title.big do glyph.ImageTransparency = 1-alpha end
-			for _, tab in tabs.list do
-				tab.label.TextTransparency = 1-alpha
+			local resolve = alpha >= 1 and 1 or handoff.resolve or alpha
+			for i, glyph in title.big do
+				local front = clamp(resolve*3.5 - (i-1)*.85, 0, 1.8)
+				glyph.ImageTransparency = 1-smooth(0,.64,front)
+				wipe[i].Offset = Vector2.new(front-.9,0)
+				if alpha >= 1 then wipe[i]:Destroy() end
+			end
+			for i, tab in tabs.list do
+				tab.label.TextTransparency = 1-smooth(.38*(i-1)/#tabs.list,1,alpha)
 				tab.hit.Visible = alpha >= 1
 			end
 			tabs.under.BackgroundTransparency = 1-alpha
 			if homeArt then homeArt.ImageTransparency = 1-alpha end
-			if alpha >= 1 then handoff = nil end
+			matte.BackgroundTransparency = alpha
+			if alpha >= 1 then matte:Destroy(); handoff = nil end
 		end
 		if homeArt then homeArt.Visible = mode == "home" end
+		if tagHost then
+			tagHost.Visible = box.Visible and not handoff and mode == "home" and at == "Home" and not (run and run.first)
+		end
 		dt = min(dt, 0.05)
 		for key, a in table.clone(anims) do
 			if anims[key] ~= a then continue end
