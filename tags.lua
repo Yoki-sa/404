@@ -9,12 +9,12 @@ for i, hex in {"FFFFFF","82ACFF","64E3E7","85EDAC","FFD479","FF9966","FF83BE","B
 	colors[i] = Color3.fromHex(hex)
 end
 local options = {
-	{"Title", "404 USER", "OFFLINE", "NOT FOUND", "LOST"},
+	{}, -- Reserved for the fixed title in older clients.
 	{"Layout", "Badge", "Center", "Name first", "Slim"},
 	{"Detail", "Dots", "Corners", "Bar", "Plain"},
 	{"Shape", "Sharp", "Round", "Pill"},
 	{"Fill", "Dark", "Tint", "Glass", "Fade"},
-	{"Icon", "None", "404", "Plus"},
+	{}, -- Reserved for the retired icon.
 	{"Font", "Sans", "Heavy", "Tech", "Mono"},
 	{"Motion", "Still", "Shine", "Pulse", "RGB"},
 	{"Gradient", "Off", "On"}, {"Glow", "Off", "On"},
@@ -33,6 +33,7 @@ end
 -- The two legacy palette digits now carry layout and trim. The exact colours
 -- already travel in the last twelve characters of the v2 style.
 local function normalize(s)
+	s[1],s[6]=1,1
 	if s[2]>4 or s[3]>4 then s[2],s[3]=1,1 end
 	return s
 end
@@ -46,15 +47,13 @@ local function card(parent,A,player,s,instant,scale)
 	local layout,trim=s[2],s[3]
 	local centered,compact=layout==2,layout==4
 	local name="@"..player.Name
-	local title=options[1][s[1]+1]
+	local title="404 USER"
 	local first,second=title,name
-	if layout==3 or compact then first,second=name,title end
+	if layout==3 then first,second=name,title end
 	local font=({A.sans,Font.fromEnum(Enum.Font.GothamBold),Font.fromEnum(Enum.Font.Code),Font.fromEnum(Enum.Font.RobotoMono)})[s[7]]
-	local icon=({"","404","+"})[s[6]]
-	local mark=icon~="" and (icon=="404" and 44 or 26) or 0
 	local pad=s[4]==3 and 19 or 14
 	local H=compact and 34 or 52
-	local W=math.clamp(math.max(#name*8,#title*9)+mark+2*pad+6,compact and 132 or 172,226)
+	local W=compact and 132 or math.clamp(#name*8+2*pad+6,172,226)
 	local root=make("Frame",parent,{Size=offset(W,H),BackgroundTransparency=1,BorderSizePixel=0,
 		Position=UDim2.fromScale(.5,.5),AnchorPoint=Vector2.new(.5,.5)})
 	make("UIScale",root,{Scale=(scale or 1)*({.83,1,1.17})[s[11]]})
@@ -108,13 +107,9 @@ local function card(parent,A,player,s,instant,scale)
 		if lum==1 then table.insert(gradients,make("UIGradient",obj,{})) end
 		table.insert(lines,{obj,lum,x,y,width,size,center})
 	end
-	if mark>0 then
-		line(icon,pad-3,H/2,mark-8,A.sans,icon=="404" and 16 or 20,1,true)
-		bar(pad+mark-8,H/2-8,1,16,.32)
-	end
-	local left=pad+mark
+	local left=pad
 	local width=W-left-pad
-	line(first,left,compact and H/2 or 17,width,font,14,1,centered)
+	line(first,left,compact and H/2 or 17,width,font,14,1,centered or compact)
 	if not compact then line(second,left,36,width,A.sans,13,.73,centered) end
 	local function tint(c,d)
 		local seq=ColorSequence.new(c,d)
@@ -410,9 +405,9 @@ return function(id,A,gui)
 		end,true)
 		local presets={
 			{"Classic",{1,1,1,1,1,1,1,1,1,1,2,4,2,1,"FFFFFF","B997FF"}},
-			{"Frost",{3,2,2,2,3,3,1,2,2,2,2,4,1,2,"E4F9FF","82ACFF"}},
-			{"Signal",{2,3,3,1,2,2,4,3,2,1,2,4,2,1,"FFB898","FF493D"}},
-			{"Mono",{4,4,4,3,1,2,4,1,1,1,2,3,2,1,"EBEBEB","FFFFFF"}},
+			{"Frost",{1,2,2,2,3,1,1,2,2,2,2,4,1,2,"E4F9FF","82ACFF"}},
+			{"Signal",{1,3,3,1,2,1,4,3,2,1,2,4,2,1,"FFB898","FF493D"}},
+			{"Mono",{1,4,4,3,1,1,4,1,1,1,2,3,2,1,"EBEBEB","FFFFFF"}},
 		}
 		local animate,preview
 		local function replay(instant)
@@ -569,8 +564,8 @@ return function(id,A,gui)
 		local choices,marks={},{}
 		local rowNumber=0
 		for i,row in options do
-			if #row==1 then continue end
-			local top=y+(47+rowNumber*34)*k
+			if #row<2 then continue end
+			local top=y+(47+rowNumber*39)*k
 			rowNumber+=1
 			label(row[1],left,top,D.DIM)
 			local pos=right
