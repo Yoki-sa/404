@@ -176,7 +176,7 @@ function UI.new(def)
 		end
 	end
 
-	local gui = new("ScreenGui", { Name = "404", ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 1000 }, CoreGui)
+	local gui = new("ScreenGui", { Name = "404", Enabled = not (def.signalIntro and def.signalIntro.preparing), ResetOnSpawn = false, IgnoreGuiInset = true, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, DisplayOrder = 1000 }, CoreGui)
 	-- the whole window fades through this; it's only inside while it does
 	local fader = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, GroupTransparency = 1 }, gui)
 	local box = new("Frame", { BackgroundColor3 = grey(0), ClipsDescendants = true }, def.signalIntro and gui or fader)
@@ -1517,6 +1517,8 @@ function UI.new(def)
 	end
 	on(RunService.RenderStepped, function(dt)
 		if handoff then
+			if handoff.preparing then return end
+			if not gui.Enabled then gui.Enabled = true end
 			local alpha = handoff.alpha
 			local resolve = alpha >= 1 and 1 or handoff.resolve or alpha
 			for i, glyph in title.big do
