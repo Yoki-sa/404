@@ -13,9 +13,11 @@ async function exportArt(){
       .replace(/document.fonts.load\('200 213px Geist'\).*/, 'Object.assign(window,{field,film,ctx,homePlate,$});window.drawAt=t=>{start=0;introFrame(t*1000);renderField(100+t*1000)}')
       .replace('if(freeze===null)requestAnimationFrame(introFrame)','')
       .replace('  masthead(t);','  window.drawHeading=masthead;')
-      .replace('400 17px Geist','500 29px Geist')
-      .replace("block(781,311,38,1.3","block(767,313,66,2")
-      .replace("ctx.fillStyle='#bbb';ctx.fillText('town'","ctx.fillStyle='#fff';ctx.fillText('town'")
+      .replace('500 25px Geist','500 29px Geist')
+      .replace("block(771,314,58,2","block(767,314,66,2")
+      // Sparse ink flecks compress better than continuous per-pixel grain on mobile.
+      .replace('float tooth=h(floor(px*.83));','float tooth=.5+.45*step(.992,h(floor(px*.83)));')
+      .replace('+.009*w.x;',';')
     await p.route('http://localhost/town',r=>r.fulfill({contentType:'text/html',body:html}))
     await p.goto('http://localhost/town')
     await p.evaluate(async()=>{

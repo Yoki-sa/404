@@ -216,24 +216,26 @@ void main(){
     float r=dot_(px,c,cell*.31);
     float wave=smoothstep(-.24,.36,opening-.21*abs(q.x)-.16*h(id));
     float settle=smoothstep(.04,.56,opening-.2*abs(q.x));
-    float quiet=1.-smoothstep(.10,.25,length((u-vec2(.5,.21))*vec2(1.,.81)));
-    float air=mix(1.-.91*quiet,.12,smoothstep(1.84,2.67,opening));
-    float light=artPx.r;
-    // Mid-gray is the figure mask. Use the window's cell centers, Bayer thresholds and drift.
-    float figure=1.-smoothstep(.51,.83,light);
-    float shade=clamp(1.18*light+.10*w.x+.10*d,0.,1.);
-    float printDot=dot_(px,c,cell*(.18+.19*shade))*smoothstep(th-.06,th+.06,shade+.12);
-    float value=mix(light,.57*light+.5*printDot,figure);
-    float rim=1.-texture(art,(px-vec2(1.35,1.65)*unit)/R).a;
-    value=max(value,figure*rim*.93);
-    // Preserve the ink-black cutouts on the pistol and tool.
-    value=mix(value,light,1.-smoothstep(.04,.12,light));
-    float reveal=mix(r,value,settle)*wave;
-    vec3 drawing=mix(vec3(g*air*.69),vec3(reveal),artPx.a*wave*(1.-step(.18,artPx.r-artPx.g)));
+    // Two inks on a lightly mottled paper stock. Resolve the silhouette at pixel resolution.
+    float tooth=h(floor(px*.83));
+    float stock=.925+.029*(tooth-.5)+.009*w.x;
+    float solid=.012+.018*tooth;
+    float dry=step(.965,tooth)*.025;
+    float press=smoothstep(.13,.6,artPx.r);
+    float ink=mix(solid+dry,stock,press);
+    float cut=step(.18,artPx.r-artPx.g);
+    float reveal=mix(stock-.74*r,ink,settle);
+    float plate=mix(stock,reveal,artPx.a*(1.-cut)*wave);
+    float darken=smoothstep(1.76,2.54,opening-.21*length(q)+.1*w.x+.09*th);
+    vec3 drawing=vec3(mix(plate,g*.06,darken));
     vec4 sampleInk=texture(art,c/R);
     float wet=step(.22,sampleInk.r-sampleInk.g)*step(.18,sampleInk.a);
     vec3 drops=vec3(1.,.04,.05)*dot_(px,c,cell*.29)*step(th,.65+.28*d);
-    drawing=mix(drawing,drops,wet);
+    float contact=step(.22,artPx.r-artPx.g)*artPx.a;
+    float cover=mix(contact,wet,smoothstep(1.95,2.36,opening));
+    drawing=mix(drawing,drops,cover);
+    float registerInk=step(.6,artPx.b-artPx.r)*artPx.a;
+    drawing=mix(drawing,vec3(.79,.035,.052),registerInk*(1.-darken));
     float dist=length(q+vec2(.17,.018));
     float front=opening-dist*.82+.17*w.x+.08*th;
     float lift=smoothstep(3.29,4.36,front);
@@ -486,11 +488,11 @@ function caption(str,x,y,size,color=ink){
 function masthead(t){
   ctx.save();
   ctx.letterSpacing='-6.4px';
-  caption('404',803,247,213.33,paper);
+  caption('404',803,247,213.33,dark);
   ctx.letterSpacing='0px';
-  ctx.font='400 17px Geist';
-  ctx.fillStyle='#bbb';ctx.fillText('town',800,306);
-  block(781,311,38,1.3,0,'#999');
+  ctx.font='500 25px Geist';
+  ctx.fillStyle=dark;ctx.fillText('town',800,306);
+  block(771,314,58,2,0,dark);
   ctx.restore()
 }
 // Opening blocking in seconds. The hand, slide, muzzle and casing share one pivot.
@@ -536,10 +538,15 @@ function rigBox(id,refs){
     const c=add(origin,axes[i],sign);
     const a=axes[(i+1)%3],b=axes[(i+2)%3];
     const q=[add(add(c,a,-1),b,-1),add(add(c,a),b,-1),add(add(c,a),b),add(add(c,a,-1),b)];
-    const base=id[0]=='b'?['#3b3b3b','#949494','#626262']:['#242424','#6a6a6a','#424242'];
-    const tone=tool?['#333','#070707','#666'][i]:base[i];
+    const tone=tool?['#191919','#030303','#656565'][i]:'#060606';
     faces.push({z:c[2],paint(){
-      polygon(q,tone,tool?'#aaa':'#111',tool?2:2.4);
+      polygon(q,tone,tool?'#eee':'#060606',tool?2.4:2);
+      // Narrow knockout along the leading plane, like the arm in the town print.
+      if(i===2 && /[RL]$/.test(id)){
+        const start=add(q[0],vec(q[3],q[0]),.09),end=add(q[0],vec(q[3],q[0]),.89);
+        ctx.beginPath();ctx.moveTo(...start.slice(0,2));ctx.lineTo(...end.slice(0,2));
+        ctx.lineWidth=3.2;ctx.strokeStyle=paper;ctx.stroke()
+      }
       if(tool&&i===1&&sign<0){
         ctx.save();ctx.transform(b[0]/50,b[1]/50,-a[0]/50,-a[1]/50,c[0],c[1]);
         ctx.textAlign='center';ctx.fillStyle='#fff';
@@ -556,17 +563,33 @@ function rigHead(id,[p,x,y,z]){
   const up=vec(y,p),size=1.2*Math.hypot(...up);
   ctx.save();ctx.translate(p[0],p[1]);ctx.rotate(Math.atan2(up[0],-up[1]));ctx.scale(size/80,size/80);
   const shapePath='M-80 -37Q-80 -72 -48 -77Q0 -85 48 -77Q80 -72 80 -37V37Q80 72 48 77Q0 85 -48 77Q-80 72 -80 37Z';
-  const grad=ctx.createLinearGradient(-80,-26,67,45);
-  const builder=id==='bH',facing=(z[0]-p[0])/size;
-  grad.addColorStop(0,builder?'#a7a7a7':'#6e6e6e');
-  grad.addColorStop(.4+.36*facing,builder?'#757575':'#303030');
-  grad.addColorStop(1,builder?'#292929':'#121212');
-  shape(shapePath,grad);stroke(shapePath,1.8,'#888');
-  stroke('M-76 -37Q-75 -70 -42 -73Q10 -80 46 -73',2.8,key);
+  shape(shapePath,'#040404');
   ctx.restore()
 }
+// Screen-space choreography keyed to the shoulder contact, look, draw and recoil.
+const timing=[[0,0],[.88,.99],[1.18,1.24],[1.48,1.62],[1.62,1.71],[1.98,1.98],[2.18,2.09],[2.61,2.68],[2.98,2.93],[3.22,3.06],[3.59,3.68],[3.88,3.95],[4.28,4.28],[4.43,4.43],[4.57,4.76],[5.24,5.4],[5.62,5.6]];
+function retime(t){
+  const i=timing.findIndex(k=>k[0]>t);
+  if(i<1)return t;
+  const a=timing[i-1],b=timing[i],l=timing[Math.max(0,i-2)],r=timing[Math.min(i+1,timing.length-1)];
+  const dt=b[0]-a[0],u=(t-a[0])/dt;
+  return a[1]+(b[1]-a[1])*u*u*(3-2*u)+dt*u*(1-u)*((1-u)*(b[1]-l[1])/(b[0]-l[0])-u*(r[1]-a[1])/(r[0]-a[0]))
+}
 function drawPose(t,shot){
-  const data=samplePose(t);
+  const data=samplePose(retime(t)),age=Math.max(0,t-HIT);
+  const turn=beat(2.04,2.4,2.44,2.86,t),tap=beat(1.49,1.61,1.63,1.98,t);
+  const kick=1-Math.exp(-age*15);
+  for(const [id,points] of Object.entries(data)){
+    if(id[0]!=='b')continue;
+    const head=id==='bH',angle=head?.17*tap+.23*turn-.42*kick:0;
+    const [x,y]=points[0];
+    for(const p of points){
+      const dx=p[0]-x,dy=p[1]-y;
+      p[0]=x+dx*Math.cos(angle)-dy*Math.sin(angle)-(head?146:81)*kick+(head?21*turn-9*tap:0);
+      p[1]=y+dy*Math.cos(angle)+dx*Math.sin(angle)+(head?10*tap-13*turn:0)+age*age*370
+    }
+  }
+  if(age>0)delete data.F;
   const ids=Object.keys(data).filter(id=>!['G','S','P'].includes(id));
   // Keep the shoulder-to-hand overlap stable through the turn.
   ids.sort((a,b)=>data[b][0][2]-data[a][0][2]);
@@ -574,28 +597,50 @@ function drawPose(t,shot){
     if(id.endsWith('H'))rigHead(id,data[id]);
     else rigBox(id,data[id])
   }
+  // A thin paper cut separates the reaching sleeve at contact.
+  const touch=beat(1.04,1.4,1.86,2.23,t);
+  if(touch){
+    const [o,right,up]=data.vL;
+    const vx=up[0]-o[0],vy=up[1]-o[1],len=Math.hypot(vx,vy);
+    ctx.save();ctx.globalAlpha=touch;ctx.translate(o[0],o[1]);
+    ctx.rotate(Math.atan2(vy,vx));ctx.fillStyle=paper;
+    ctx.fillRect(-len*1.49,-len*.83,len*2.92,3.3);ctx.restore()
+  }
   const [muzzlePoint,rear,lower]=data.G;
   const dx=vec(rear,muzzlePoint),dy=vec(lower,muzzlePoint);
   ctx.save();ctx.translate(muzzlePoint[0],muzzlePoint[1]);
   ctx.transform(dx[0]/159,dx[1]/159,dy[0]/95,dy[1]/95,0,0);
   ctx.translate(152,82);eagle(shot);ctx.restore();
+  if(age>0){
+    // Tool leaves the hand on its own arc, the single red registration box from the reference.
+    const u=age;
+    ctx.save();ctx.translate(933-265*u,820-1110*u+1170*u*u);
+    ctx.rotate(-.39+4.3*u);ctx.scale(1+.27*u,1+.27*u);
+    ctx.strokeStyle=field.ok?'#0000ff':red;ctx.lineWidth=3;ctx.strokeRect(-84,-84,168,168);
+    shape('M-60 -44L14 -64L62 -32L-12 -10Z','#444');
+    shape('M-60 -44L-12 -10V64L-60 27Z',dark);
+    shape('M-12 -10L62 -32V40L-12 64Z','#000');
+    ctx.transform(1,-.31,0,1,25,8);ctx.fillStyle=paper;ctx.textAlign='center';
+    ctx.font='500 10px Geist';ctx.fillText('BUILDING',0,-6);ctx.fillText('TOOLS',0,5);
+    ctx.font='800 19px Geist';ctx.fillText('F3X',0,25);ctx.restore()
+  }
   for(const id of ['P','S']){
     if(!data[id])continue;
     const [a,b]=data[id];ctx.save();ctx.translate(a[0],a[1]);
     ctx.rotate(Math.atan2(a[1]-b[1],a[0]-b[0]));
     if(id==='P'){
       const trail=ctx.createLinearGradient(0,0,64,0);
-      trail.addColorStop(0,key);trail.addColorStop(1,'#ffffff00');
+      trail.addColorStop(0,dark);trail.addColorStop(1,'#00000000');
       shape('M4 -1.3H64L4 1.3Z',trail);
       ctx.translate(-16,0);projectile()
-    }else{block(-10,-4,22,8,1,key);block(7,-5,3,10,1,ink)}
+    }else{block(-10,-4,22,8,1,dark);block(7,-5,3,10,1,ink)}
     ctx.restore()
   }
 }
 function eagle(shot){
   // DE50 profile, a black ink shape with cut lines matching the rifle.
   const slide=15*beat(.022,.081,.092,.21,shot);
-  const metal='#010101',edgeLight='#666';
+  const metal='#010101',edgeLight='#444';
   ctx.save();ctx.translate(-152,-90);ctx.scale(1.23,1.23);
   const back='M78 9H108L118 18L117 22Q127 22 130 27L119 28Q112 29 115 38L126 69Q128 72 124 73L95 73L84 40L80 26H62Z';
   const barrel='M0 2H76V21H5L0 13Z';
@@ -698,7 +743,7 @@ function projectile(){
   const jacket=ctx.createLinearGradient(0,-8,0,8);
   for(const [p,c] of [[0,'#aaa'],[.22,'#fff'],[.43,'#aaa'],[.7,'#252525'],[1,'#bbb']])jacket.addColorStop(p,c);
   const hull='M0 0C0 -5 9 -9 17 -9H31V9H17C9 9 0 5 0 0Z';
-  shape(hull,jacket);stroke(hull,1.2,paper);
+  shape(hull,jacket);stroke(hull,2.2,dark);
   block(25,-6.8,2,13.6,0,dark);
   block(28,-6.8,1,13.6,0,pale)
 }
@@ -736,19 +781,24 @@ function firstScene(t){
   ctx.clearRect(0,0,1600,900);
   masthead(t);
   const shot=t-PISTOL,hit=t-HIT;
-  const shock=hit<0?0:Math.exp(-hit*13);
+  const shock=hit<0?0:Math.exp(-hit*18);
   ctx.save();ctx.translate(Math.sin(hit*81)*shock*14,Math.sin(hit*113)*shock*12);
+  const approach=smooth(0,1.52,t),aim=smooth(2.99,3.76,t);
+  const push=beat(3.92,4.39,4.43,4.72,t);
+  const scale=.93+.055*approach+.068*aim+.092*push;
+  ctx.translate(800-64*aim+24*push,455+18*aim+22*push);
+  ctx.scale(scale,scale);ctx.translate(-800,-455);
   drawPose(t,shot);
   if(hit>0){
     for(const p of spray){
       const age=hit-p.lag;
       if(age<=0)continue;
       const v=1-Math.exp(-age*4.2);
-      oval(670+p.dx*v,437+p.dy*v+age*age*278,p.r*(.8+2*Math.exp(-age*6)),p.r*.7,p.a,red)
+      oval(514+p.dx*v-164*v,428+p.dy*v+age*age*278,p.r*(.8+2*Math.exp(-age*6)),p.r*.7,p.a,red)
     }
   }
   ctx.restore();
-  if(hit>0)lens(hit)
+  if(hit>0)lens(hit*.92)
 }
 let start,ended=false;
 const freeze=new URLSearchParams(location.search).get('frame');
