@@ -922,8 +922,12 @@ function introFrame(ms){
   const elapsed=freeze===null?(ms-start)/1000:Number(freeze);
   const t=Math.min(elapsed,Math.max(1.15,elapsed-HIT+1.61));
   if(t>=5.1){finishIntro();return}
-  const w=Math.round(Math.min(innerWidth,innerHeight*16/9)*Math.min(2,devicePixelRatio||1));
-  if(film.width!==w){film.width=w;film.height=Math.round(w*9/16)}
+  // Align each shader pixel with four coverage samples on the ink plate.
+  // Keep dot coordinates and the later splash at their original resolution.
+  const screen=$('field'),supersample=field.ok&&elapsed<5.25&&screen.width<=2048;
+  const w=supersample?screen.width*2:Math.round(Math.min(innerWidth,innerHeight*16/9)*Math.min(2,devicePixelRatio||1));
+  const h=supersample?screen.height*2:Math.round(w*9/16);
+  if(film.width!==w||film.height!==h){film.width=w;film.height=h}
   const shrink=smooth(3.36,5.1,t),fade=smooth(2.61,3.65,t);
   const scale=Math.min(innerWidth/win.offsetWidth,innerHeight/win.offsetHeight);
   win.style.transform='scale('+(1+(scale-1)*(1-shrink))+')';
