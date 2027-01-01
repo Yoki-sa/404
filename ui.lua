@@ -135,7 +135,10 @@ function UI.new(def)
 	local tagFactory
 	if def.tagId ~= false then
 		local ok, result = pcall(function()
-			return loadstring(game:HttpGet(REPO .. "tags.lua"))()
+			local source = def.tagRevision and ("https://raw.githubusercontent.com/Yoki-sa/404/" .. def.tagRevision .. "/") or REPO
+			local factory, err = loadstring(game:HttpGet(source .. "tags.lua"), "@404/tags.lua")
+			assert(factory, err)
+			return factory()
 		end)
 		if ok then tagFactory = result else warn("[404] Tags unavailable: " .. tostring(result)) end
 	end
@@ -918,13 +921,22 @@ function UI.new(def)
 		if change then tb:GetPropertyChangedSignal("Text"):Connect(function() change(tb.Text) end) end
 		return tb
 	end
+	local function pageError(err)
+		warn("[404] " .. tostring(err))
+		if at ~= "Tags" or not panel.root then return end
+		new("TextLabel", {
+			Name = "TagsError", Text = "Tags  /  " .. tostring(err), TextSize = max(12, 15*k),
+			FontFace = A.sans, TextColor3 = WHITE, TextWrapped = true, BackgroundColor3 = grey(24),
+			Position = UDim2.fromScale(.06,.84), Size = UDim2.fromScale(.88,.1), ZIndex = 8,
+		}, panel.root)
+	end
 	local function buildPage(s)
 		panel.root = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, panelL)
 		D.root, panel.building = panel.root, true
 		where[panel.root] = { x = 0, y = 0 }
 		local ok, e = pcall(s.page, D)
 		panel.building = false
-		if not ok then warn("[404] " .. tostring(e)) end
+		if not ok then pageError(e) end
 	end
 
 	function build(name)
@@ -1428,7 +1440,10 @@ function UI.new(def)
 		reveal(dt)
 		for t, f in { [D] = panel.ready and D.step or nil, [def] = def.step } do
 			local ok, e = pcall(f, dt)
-			if not ok then t.step = nil; warn("[404] " .. tostring(e)) end
+			if not ok then
+				t.step = nil
+				if t == D then pageError(e) else warn("[404] " .. tostring(e)) end
+			end
 		end
 		fog.step(dt)
 	end)
