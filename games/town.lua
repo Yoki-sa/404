@@ -1,5 +1,6 @@
 -- Artwork exported from preview/town.html by tools/town.cjs.
-local repo = "https://raw.githubusercontent.com/Yoki-sa/404/331ef271e48bdae86e582ec3d658c6672f968e1c/"
+local repo = "https://raw.githubusercontent.com/Yoki-sa/404/3bd9003628a1c13f9f4ecee7e591a48669d30ced/"
+local inkSheets = 63
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then warn("[404] intro GUI already exists") return end
@@ -31,7 +32,6 @@ for i = 1,12 do
 	image.BackgroundTransparency = 1
 	-- Stay (almost invisibly) rendered so Roblox actually loads the texture.
 	image.ImageTransparency, image.ZIndex = .999, 0
-	image.ResampleMode = Enum.ResamplerMode.Pixelated
 	image.Parent = card
 	buffers[i] = image
 end
@@ -56,7 +56,8 @@ local function asset(id,attempt,job)
 	local revised = type(id) == "number" and id >= 65 and id <= 86
 	local printArt = id == "heading" or (type(id) == "number" and id < 79)
 	local acted = type(id) == "number" and (id <= 66 or id == 69 or id == 72 or id == 73)
-	local file = cache .. "/" .. (acted and "step-" or printArt and "paper-" or revised and "word-" or "") .. name
+	local smooth = type(id) == "number" and id < inkSheets
+	local file = cache .. "/" .. (smooth and "aa-" or acted and "step-" or printArt and "paper-" or revised and "word-" or "") .. name
 	local cached = attempt == 1 and isfile(file)
 	if cached and readfile then
 		local ok,bytes = pcall(readfile,file)
@@ -159,6 +160,7 @@ local function intro()
 			local image=buffers[j%#buffers+1]
 			if image~=front and assigned[image]~=j and sheets[j] then
 				assigned[image]=j
+				image.ResampleMode = j < inkSheets and Enum.ResamplerMode.Default or Enum.ResamplerMode.Pixelated
 				image.Image=sheets[j]
 				preload(image)
 			end
@@ -170,7 +172,7 @@ local function intro()
 		pump()
 		prime(0)
 		local elapsed=math.max(.01,os.clock()-start)
-		local remaining=math.max(0,29834042-received)
+		local remaining=math.max(0,29209780-received)
 		local enough=received==0 or remaining*elapsed<received*6.3
 		if prefix==sheetCount or (prefix>=12 and enough and sheets[-2]~=nil) then break end
 		label.Text=("404    buffering    %02d / %d    click to skip"):format(count,total)
