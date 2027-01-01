@@ -1,4 +1,4 @@
--- Signal / 404. Prepare Home offscreen before starting the animation clock.
+-- Signal / 404. The loading mark and Signal share the same forty dots.
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then return end
@@ -20,12 +20,12 @@ cover.ClipsDescendants,cover.Parent = true,gui
 local skipped,done,opened,window = false,false,false,nil
 cover.Activated:Connect(function() skipped=true end)
 
-local handoff={alpha=0,preparing=true}
+local handoff={alpha=0,preparing=true,progress=0}
 local timing={assembly=0,transition=0}
 local preparingAt=os.clock()
 local repo="https://raw.githubusercontent.com/Yoki-sa/404/"
 local artRevision="bf38ba9fee08c575946f4410fd9936009c080604"
-local uiRevision="efe9454629eca2fcd333219d5f424b52a526b6e5"
+local uiRevision="6a1d1bceb739eb03c06b620b80dd7b2268c75f57"
 local function image(name)
 	local path="404/town-v2/"..name
 	if not isfile(path) then
@@ -38,19 +38,11 @@ local function image(name)
 	end
 	return getcustomasset(path)
 end
-local halo,haloDone
-task.spawn(function()
-	local ok,url=pcall(image,"halo.png")
-	if ok then halo=url end
-	haloDone=true
-end)
-task.spawn(function()
-	local ok,url=pcall(image,"home.png")
-	if ok then handoff.art=url end
-end)
+local halo,haloDone,artDone
 local function openHome()
 	-- Keep artwork URLs stable and version the window and its editor independently.
 	local UI = loadstring(game:HttpGet(repo..uiRevision.."/ui.lua"), "@404/ui.lua")()
+	handoff.progress=.12
 	return UI.new({
 		tagRevision = "ab7de266f7459f9e9e882d154fffa5cccebb2f6e",
 		tagId = "town", startHome = true, homeArt = handoff.art, signalIntro = handoff,
@@ -61,16 +53,28 @@ local function openHome()
 		},
 	})
 end
-task.spawn(function()
-	opened,window = pcall(openHome)
-	done = true
-end)
-
+local function prepare()
+	task.spawn(function()
+		local ok,url=pcall(image,"halo.png")
+		if ok then halo=url end
+		haloDone=true
+	end)
+	task.spawn(function()
+		local ok,url=pcall(image,"home.png")
+		if ok then handoff.art=url end
+		artDone=true
+	end)
+	task.spawn(function()
+		opened,window = pcall(openHome)
+		done = true
+	end)
+end
 
 local function ease(x)
 	x=math.clamp(x,0,1)
 	return x*x*(3-2*x)
 end
+local progressConnection
 local function signal()
 	local rng=Random.new(404)
 	local pi,cos,sin=math.pi,math.cos,math.sin
@@ -120,12 +124,38 @@ local function signal()
 		p.Size=UDim2.fromOffset(w,w)
 		p.BackgroundTransparency=1-math.clamp(alpha,0,1)
 	end
-	-- Keep all instance creation and texture binding outside the visible sequence.
-	for i,d in dots do
-		if i%8==1 then render:Wait() end
+	for _,d in dots do
 		d[1]=dot()
 		glow(d[1],5.2,5.2)
 	end
+	local track=Instance.new("Frame")
+	track.Name="LoadingBar"
+	track.AnchorPoint=Vector2.new(.5,.5)
+	track.BorderSizePixel=0
+	track.BackgroundColor3=Color3.fromRGB(55,55,55)
+	track.Parent=cover
+	local fill=Instance.new("Frame")
+	fill.BorderSizePixel=0
+	fill.BackgroundColor3=white
+	fill.Parent=track
+	local shown=0
+	local function loading(dt)
+		local view=gui.AbsoluteSize
+		local fit=math.max(1,math.min(view.X,view.Y*16/9))
+		local unit=fit/72
+		track.Position=UDim2.new(.5,0,.5,unit*3)
+		track.Size=UDim2.fromOffset(math.round(13*unit),math.max(2,math.round(unit*.12)))
+		shown+=math.max(0,handoff.progress-shown)*(1-math.exp(-dt*14))
+		if handoff.progress==1 and shown>.996 then shown=1 end
+		fill.Size=UDim2.fromScale(shown,1)
+		for _,d in dots do place(d[1],d[2],d[3]-.95,.34,1,unit) end
+	end
+	gui.Enabled=true
+	loading(0)
+	progressConnection=render:Connect(loading)
+	render:Wait()
+	handoff.progress=.05
+	prepare()
 	for i=1,48 do
 		if i%12==1 then render:Wait() end
 		dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
@@ -133,18 +163,36 @@ local function signal()
 	end
 	while not done do render:Wait() end
 	if not opened then return end
-	local deadline=os.clock()+.35
-	while not haloDone and os.clock()<deadline do render:Wait() end
+	local deadline=os.clock()+4
+	while not (haloDone and artDone and handoff.tagsReady) and os.clock()<deadline do render:Wait() end
+	handoff.progress=.93
 	if halo then
 		for i,g in lights do
 			if i%12==0 then render:Wait() end
 			g.Image=halo
 		end
 	end
-	gui.Enabled=true
+	local warmed=false
+	task.spawn(function()
+		pcall(function()
+			local textures=handoff.textures
+			if halo then table.insert(textures,halo) end
+			if handoff.art then table.insert(textures,handoff.art) end
+			game:GetService("ContentProvider"):PreloadAsync(textures)
+		end)
+		warmed=true
+	end)
+	deadline=os.clock()+2
+	while not warmed and os.clock()<deadline do render:Wait() end
+	handoff.progress=.97
 	handoff.preparing=false
 	-- Submit the first Home draw under the opaque cover.
 	render:Wait()
+	render:Wait()
+	handoff.progress=1
+	while shown<1 do render:Wait() end
+	progressConnection:Disconnect()
+	progressConnection=nil
 	render:Wait()
 	local start=os.clock()
 	timing.setup=math.round((start-preparingAt)*1000)
@@ -159,6 +207,9 @@ local function signal()
 		clock+=math.min(gap,1/30)
 		previous=elapsed
 		local t=clock
+		local launch=ease(t/.36)
+		track.BackgroundTransparency=launch
+		fill.BackgroundTransparency=launch
 		local exit=t-1.53
 		local shrink=ease((exit+.28)/.72)
 		local fade=ease((exit-.28)/.69)
@@ -188,18 +239,21 @@ local function signal()
 		haze.ImageTransparency=1-.16*ease(t/.82)*(1-fade)*pulse
 		for index,d in dots do
 			if not d[1] then continue end
-			local u=math.clamp((t-d[6])/.78,0,1)
-			local approach=(1-u)^3
+			local u=math.clamp((t-d[6]*.42)/.96,0,1)
+			local expand=ease(u)
+			local approach=.46*sin(pi*expand)
 			local rank=handoff.order and handoff.order[d[7]]/64 or .5
 			local fall=ease((exit-.19-.026*d[2]-.009*d[3]-.10*rank)/.31)
 			if fall>=1 then d[1]:Destroy(); d[1]=nil; continue end
 			local x=d[2]+d[4]*approach+fall*(.34+.28*sin(index*1.79))
 			local y=d[3]+d[5]*approach+fall*.32*cos(index*2.2)-rise/scale
-			local strength=ease(u*5)*(1-fall)*(1-fade)
+			local strength=(1-.32*approach)*(1-fall)*(1-fade)
 			local wave=idle*(.5+.5*cos(5*t-.65*d[2]-.18*d[3]))^5
-			place(d[1],x,y,(.34+.045*wave)*(1-.72*fall),strength,scale)
+			local unit=fit/72
+			local dotScale=unit+(scale-unit)*expand
+			place(d[1],x,y-.95*(1-expand),(.34+.045*wave)*(1-.72*fall),strength,dotScale)
 			local highlight=math.exp(-((u-.83)^2)*48)+.54*sin(pi*fall)+.8*wave
-			lights[index+1].ImageTransparency=1-math.min(1,(.46*pulse+.38*highlight)*strength)
+			lights[index+1].ImageTransparency=1-launch*math.min(1,(.46*pulse+.38*highlight)*strength)
 		end
 		if t>.82 then
 			for _=1,math.min(4,#orbit) do table.remove(orbit):Destroy() end
@@ -217,13 +271,15 @@ local function signal()
 			local pulse=.5+.5*sin(d[5]+t*d[4]*2)
 			local drift=ease(exit/.84)
 			place(d[1],d[2]+sin(d[5]+t)*.22+drift*2,d[3]-t*.17*d[4]+drift*1.5,
-				.035+.048*d[4],(.18+.44*pulse)*(1-fade),scale)
+				.035+.048*d[4],launch*(.18+.44*pulse)*(1-fade),scale)
 		end
 		if fade>=1 then break end
 		render:Wait()
 	end
 end
 local ok,problem=pcall(signal)
+if progressConnection then progressConnection:Disconnect() end
+if not ok and handoff.progress==0 then done=true; window=problem end
 handoff.preparing,handoff.alpha,handoff.ink=false,1,0
 gui:Destroy()
 if not ok then warn("[404] Signal",problem) end
