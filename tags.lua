@@ -179,8 +179,7 @@ local function card(parent,A,player,s,instant,scale,order)
 		t=math.clamp(t,0,1)
 		return t*t*(3-2*t)
 	end
-	-- Home warms with the window, then fades in without allocating a second
-	-- full set of reveal particles. Style changes still render immediately.
+	-- The first plate behind Signal needs no temporary reveal particles.
 	local age,last=instant=="fade" and .32 or instant and 2 or 0,-1
 	local shine=ColorSequence.new({ColorSequenceKeypoint.new(0,a),ColorSequenceKeypoint.new(.5,white),ColorSequenceKeypoint.new(1,b)})
 	local function frame(dt)
@@ -234,7 +233,7 @@ local function decode(msg: string)
 	return normalize(result)
 end
 
-return function(id,A,gui,edit,order)
+return function(id,A,gui,edit,order,fromIntro)
 	local env=getgenv and getgenv() or _G
 	local url=env.Tags404Relay or RELAY
 	local path="404/tags-v2.txt"
@@ -267,36 +266,21 @@ return function(id,A,gui,edit,order)
 	local nextTry,lastSend,lastAck,retry=0,0,0,2
 	local peers,keys,plates={},{},{}
 	local pending=false
-	-- Both local copies share the same style. Keep the hit target on the
-	-- scaled card, not on the surrounding transparent billboard or frame.
-	local home={}
-	local function ownButton(root,localCopy)
+	local input=game:GetService("UserInputService")
+	local function ownButton(root)
 		if not edit then return end
 		local button=make("TextButton",root,{Name="EditMyTag",Text="",BackgroundTransparency=1,
 			Size=UDim2.fromScale(1,1),AutoButtonColor=false,Active=true,ZIndex=4})
 		local rule=make("ImageLabel",button,{BackgroundTransparency=1,Image=A.img.dots,
 			ImageRectOffset=Vector2.new(0,510),ImageRectSize=Vector2.new(root.Size.X.Offset-32,1),
 			Position=UDim2.new(0,16,1,-2),Size=UDim2.new(1,-32,0,1),Visible=false,ZIndex=5})
-		local function hover(v)
-			rule.Visible=v
-			if localCopy then home.hover=v end
-		end
-		button.MouseEnter:Connect(function() hover(true) end)
-		button.MouseLeave:Connect(function() hover(false) end)
+		button.MouseEnter:Connect(function() rule.Visible=true end)
+		button.MouseLeave:Connect(function() rule.Visible=false end)
 		button.Activated:Connect(function()
 			if not alive or not button.Parent then return end
-			hover(false)
+			rule.Visible=false
 			edit()
 		end)
-	end
-	local function mount(host,k)
-		local initial=not home.root
-		if home.root then home.root:Destroy() end
-		home.host,home.scale,home.hover,home.code=host,k,false,table.concat(settings)
-		home.step,home.root=card(host,A,me,settings,initial and "fade" or true,k,order)
-		home.root.AnchorPoint=Vector2.new(0,1)
-		home.root.Position=UDim2.fromScale(0,1)
-		ownButton(home.root,true)
 	end
 	local function clear(player)
 		local p=plates[player]
@@ -394,10 +378,6 @@ return function(id,A,gui,edit,order)
 	end
 	sync()
 	local function refresh()
-		if home.host and home.version~=profile.version then
-			home.version=profile.version
-			if home.code~=table.concat(settings) then mount(home.host,home.scale) end
-		end
 		local height=2.5
 		for _,window in env.Windows404 or {} do
 			if window.tags and window.tags.pageId==id then break end
@@ -406,7 +386,8 @@ return function(id,A,gui,edit,order)
 		for _,player in Players:GetPlayers() do
 			local style
 			if player==me then
-				if selfTag then style=settings end
+				-- The only way back to the editor when your plate is hidden.
+				if selfTag or input:IsKeyDown(Enum.KeyCode.RightShift) then style=settings end
 			elseif others and socket then
 				keys[player]=keys[player] or hash(player)
 				style=peers[keys[player]]
@@ -423,13 +404,15 @@ return function(id,A,gui,edit,order)
 				local board=make("BillboardGui",parent,{Name="404 Tag",Adornee=head,Size=offset(282,80),LightInfluence=0,
 					Active=own,ResetOnSpawn=false,
 					StudsOffsetWorldSpace=Vector3.new(0,height,0),MaxDistance=90,AlwaysOnTop=false})
-				local step,root=card(board,A,player,style,update,nil,order)
-				if own then ownButton(root,false) end
+				local initial=update or (own and not selfTag) or (fromIntro and "fade")
+				local step,root=card(board,A,player,style,initial,nil,order)
+				if own then ownButton(root) end
 				plates[player]={gui=board,head=head,code=code,step=step}
 			elseif p and p.gui.StudsOffsetWorldSpace.Y~=height then
 				p.gui.StudsOffsetWorldSpace=Vector3.new(0,height,0)
 			end
 		end
+		fromIntro=false
 	end
 	local removing=Players.PlayerRemoving:Connect(function(player)
 		keys[player]=nil
@@ -450,7 +433,6 @@ return function(id,A,gui,edit,order)
 			refresh()
 		end
 		for _,p in plates do p.step(dt) end
-		if home.host and home.host.Visible and gui.Enabled then home.step(dt) end
 	end)
 
 	local flush
@@ -574,7 +556,6 @@ return function(id,A,gui,edit,order)
 			end
 			draw()
 		end
-		local input=game:GetService("UserInputService")
 		local function pad(obj,kind)
 			local hit=D.hit(r,obj.Position.X.Offset,obj.Position.Y.Offset,obj.Size.X.Offset,obj.Size.Y.Offset)
 			hit.InputBegan:Connect(function(e)
@@ -692,7 +673,7 @@ return function(id,A,gui,edit,order)
 			saved.Text=profile.error and "Local save unavailable" or "Stored on this device"
 		end
 	end
-	return {page=page,pageId=id,mount=mount,hovered=function() return home.hover end,close=function()
+	return {page=page,pageId=id,close=function()
 		if flush then flush() end
 		alive=false
 		tickConnection:Disconnect()

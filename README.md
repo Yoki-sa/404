@@ -10,8 +10,8 @@ The loader checks which game you're in and runs that game's script. To run one b
 
 ## Tags
 
-Click or tap your own tag to open the editor. A copy of your tag sits at
-the bottom left of Home for first person or when **Show my tag** is off.
+Click or tap your own overhead tag to open the editor. If **Show my tag** is
+off, hold **Right Shift** as you close the window to see it temporarily.
 Other players' tags are display-only. **Sharing starts on**
 for players running the same script in the same server. Turn off **Share with
 this script** to disconnect and stay offline across games. To opt out before

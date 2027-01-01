@@ -51,7 +51,7 @@ local function linear(x) return x end
 -- pictures and fonts come from the repo once and stay in the executor's workspace
 
 local loaded
-local function files()
+local function files(staged)
 	if loaded then return loaded end
 	assert(writefile and getcustomasset and isfile, "[404] this executor has no writefile / getcustomasset / isfile")
 	local names = { "data.json", "sans.ttf", "num.ttf", "fog.png", "dots.png", "title.png", "cursor.png" }
@@ -81,11 +81,17 @@ local function files()
 	while left > 0 and os.clock() - since < 30 do task.wait() end
 	if bad or left > 0 then error("[404] couldn't download " .. (bad or "the window's files") .. ", run the script again", 0) end
 
+	-- Register files in small batches. Only the current dot size needs a mask.
+	local function pause()
+		if staged then RunService.Heartbeat:Wait() end
+	end
 	local function font(name, file)
+		pause()
 		local path = DIR .. "/" .. file .. ".json"
 		writefile(path, HttpService:JSONEncode({ name = name, faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(DIR .. "/" .. file .. ".ttf") } } }))
 		return Font.new(getcustomasset(path), Enum.FontWeight.Regular)
 	end
+	pause()
 	local d = HttpService:JSONDecode(readfile(DIR .. "/data.json"))
 	local out = { asc = d.asc, adv = {}, nadv = {}, tadv = d.tadv, slopes = d.slopes, lo = d.lo, hi = d.hi, levels = d.levels, dots = {}, glyphs = {}, big = {}, img = {} }
 	for k, v in d.adv do out.adv[tonumber(k)] = v; out.nadv[tonumber(k)] = v end
@@ -114,12 +120,21 @@ local function files()
 	end
 	out.mw, out.mh, out.map = d.map[1], d.map[2], table.create(#d.map[3])
 	for i = 1, #d.map[3] do
+		if i % 8192 == 0 then pause() end
 		local b = string.byte(d.map[3], i)
 		out.map[i] = (b > 92 and b - 36 or b - 35) / 90
 	end
 	for _, n in names do
 		local key = string.match(n, "^(.*)%.png$")
-		if key then out.img[key] = getcustomasset(DIR .. "/" .. n) end
+		if key and not key:match("^mask_") then
+			pause()
+			out.img[key] = getcustomasset(DIR .. "/" .. n)
+		end
+	end
+	function out.mask(c)
+		local key = "mask_" .. c
+		if not out.img[key] then out.img[key] = getcustomasset(DIR .. "/" .. key .. ".png") end
+		return out.img[key]
 	end
 	out.sans, out.num = font("Four Sans", "sans"), font("Four Num", "num")
 	loaded = out
@@ -132,19 +147,9 @@ local UI = {}
 
 function UI.new(def)
 	local tagId = def.tagId or def.slot or ("game_" .. tostring(game.PlaceId))
-	local tagFactory
-	if def.tagId ~= false then
-		local ok, result = pcall(function()
-			local source = def.tagRevision and ("https://raw.githubusercontent.com/Yoki-sa/404/" .. def.tagRevision .. "/") or REPO
-			local factory, err = loadstring(game:HttpGet(source .. "tags.lua"), "@404/tags.lua")
-			assert(factory, err)
-			return factory()
-		end)
-		if ok then tagFactory = result else warn("[404] Tags unavailable: " .. tostring(result)) end
-	end
 	local slot = "Window404" .. (def.slot or "")
 	if env[slot] then pcall(env[slot].unload, env[slot], true) end
-	local A = files()
+	local A = files(def.signalIntro)
 	local win = { alive = true, open = true }
 	env[slot] = win
 	local all = env.Windows404 or {}
@@ -185,9 +190,9 @@ function UI.new(def)
 	local shield = hit(box, 1)                                    -- keeps clicks out of the game, and frees a locked mouse
 	shield.Size, shield.Modal = UDim2.fromScale(1, 1), true
 	local fogL, gateL, panelL, topL, dotL, overL = layer(2), layer(4), layer(5), layer(6), layer(7), layer(8)
-	local homeArt = def.homeArt and new("ImageLabel", {
+	local homeArt = (def.homeArt or def.signalIntro) and new("ImageLabel", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
-		Image = def.homeArt, ZIndex = 3,
+		Image = def.homeArt or "", ZIndex = 3,
 	}, fogL)
 	local grab = hit(box, 3)
 	hits = {}
@@ -389,8 +394,15 @@ function UI.new(def)
 			else
 				drift(1, n)
 			end
+			local batch, since = 0, os.clock()
 			for j = 1, max(#tiles, cols * rows) do
-				if warming and j % 96 == 0 then RunService.Heartbeat:Wait() end
+				if warming then
+					if batch >= 64 or (batch%8 == 0 and os.clock()-since >= .0015) then
+						RunService.Heartbeat:Wait()
+						batch, since = 0, os.clock()
+					end
+					batch += 1
+				end
 				local t = tiles[j]
 				if j > cols * rows then t[1].Visible, t[2] = false, false; continue end
 				if not t then
@@ -400,7 +412,7 @@ function UI.new(def)
 				t[1].Position, t[1].Size = UDim2.fromOffset((j - 1) % cols * S, floor((j - 1) / cols) * S), UDim2.fromOffset(S, S)
 			end
 			local side = floor(1024 / S) * S
-			mask.Image, mask.TileSize = A.img["mask_" .. C], UDim2.fromOffset(side, side)
+			mask.Image, mask.TileSize = A.mask(C), UDim2.fromOffset(side, side)
 			mask.Size = UDim2.fromOffset(math.ceil(W / side) * side, math.ceil(H / side) * side)
 			odd = false
 			if warming then
@@ -665,23 +677,6 @@ function UI.new(def)
 	------------------------------------------------------------------------------ first screen, name, tabs, marks
 	local TABS, state, byName = { "Home" }, {}, {}
 	for _, t in def.tabs do TABS[#TABS + 1] = t.name; byName[t.name] = t end
-	local editTags, tagHost
-	if tagFactory and not byName.Tags then
-		local ok, tags = pcall(tagFactory, tagId, A, gui, function()
-			if editTags then editTags() end
-		end, BAYER)
-		if ok and type(tags) == "table" and tags.mount then
-			win.tags = tags
-			-- The editor is a private page. Its only buttons are the local player's cards.
-			tagHost = new("Frame", { Name = "MyTag", Visible = false, BackgroundTransparency = 1 }, topL)
-			byName.Tags = { name = "Tags", page = tags.page }
-		elseif ok then
-			if type(tags) == "table" then call(tags.close) end
-			warn("[404] Update the Tags module to enable tag editing")
-		else
-			warn("[404] " .. tostring(tags))
-		end
-	end
 	local go, build, fit
 
 	local gate, title, tabs, marks = {}, { e = 0 }, { list = {} }, { list = {}, a = 0 }
@@ -1292,10 +1287,6 @@ function UI.new(def)
 		if def.fit then def.fit(D) end
 		fog.size()
 		place(grab, 0, 0, W, 2.4 * P)
-		if tagHost then
-			place(tagHost, 1.4 * P, H - 1.4 * P - 64*k, 268*k, 64*k)
-			win.tags.mount(tagHost, k)
-		end
 
 		gateL:ClearAllChildren()
 		gate.hit = hit(gateL, 2)
@@ -1380,7 +1371,6 @@ function UI.new(def)
 				if b.Visible and x >= p.X and y >= p.Y and x < p.X + s.X and y < p.Y + s.Y then ours = false end
 			end
 			if panel.over and panel.over.Parent then over = true end
-			if tagHost and tagHost.Visible and win.tags.hovered() then over = true end
 			for i = #hits, 1, -1 do
 				local b = hits[i]
 				if not b.Parent then table.remove(hits, i)
@@ -1496,7 +1486,7 @@ function UI.new(def)
 			glyph.ImageTransparency = 1
 		end
 	end
-	editTags = function()
+	local function editTags()
 		if not win.alive or handoff or at == "Tags" then return end
 		for _, w in all do if w ~= win and w.open then w:toggle(false) end end
 		win:toggle(true)
@@ -1504,6 +1494,26 @@ function UI.new(def)
 		if run and run.first then finish() end
 		fog.ripple(mouse())
 		go("Tags")
+	end
+	local function loadTags()
+		local ok, err = pcall(function()
+			local source = def.tagRevision and ("https://raw.githubusercontent.com/Yoki-sa/404/" .. def.tagRevision .. "/") or REPO
+			local code = game:HttpGet(source .. "tags.lua")
+			-- Allow the download to overlap Signal. Build plates and connect only after the transition.
+			while handoff and win.alive do RunService.Heartbeat:Wait() end
+			if not win.alive then return end
+			local module, problem = loadstring(code, "@404/tags.lua")
+			assert(module, problem)
+			local tags = module()(tagId, A, gui, editTags, BAYER, def.signalIntro ~= nil)
+			if not win.alive then tags.close(); return end
+			win.tags = tags
+			byName.Tags = { name = "Tags", page = tags.page }
+			state.Tags = fresh(byName.Tags)
+		end)
+		if not ok then warn("[404] Tags unavailable: " .. tostring(err)) end
+	end
+	if def.tagId ~= false and not byName.Tags then
+		if handoff then task.spawn(loadTags) else loadTags() end
 	end
 	on(RunService.RenderStepped, function(dt)
 		if handoff then
@@ -1524,9 +1534,11 @@ function UI.new(def)
 			matte.BackgroundTransparency = alpha
 			if alpha >= 1 then matte:Destroy(); handoff = nil end
 		end
-		if homeArt then homeArt.Visible = mode == "home" end
-		if tagHost then
-			tagHost.Visible = box.Visible and not handoff and mode == "home" and at == "Home" and not (run and run.first)
+		if homeArt then
+			if homeArt.Image == "" and def.signalIntro and def.signalIntro.art then
+				homeArt.Image = def.signalIntro.art
+			end
+			homeArt.Visible = mode == "home"
 		end
 		dt = min(dt, 0.05)
 		for key, a in table.clone(anims) do
