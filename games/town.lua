@@ -1,10 +1,11 @@
--- Signal / 404. The logo and orbit run locally while Home initializes.
+-- Signal / 404. Prepare Home offscreen before starting the animation clock.
 local core = game:GetService("CoreGui")
 local introName = "404 Town Intro"
 if core:FindFirstChild(introName) then return end
 local render = game:GetService("RunService").RenderStepped
 local gui = Instance.new("ScreenGui")
 gui.Name, gui.DisplayOrder = introName, 1001
+gui.Enabled = false
 gui.IgnoreGuiInset, gui.ResetOnSpawn = true, false
 gui.ScreenInsets = Enum.ScreenInsets.None
 gui.ClipToDeviceSafeArea = false
@@ -16,13 +17,15 @@ cover.Size = UDim2.fromScale(1,1)
 cover.AnchorPoint,cover.Position = Vector2.new(.5,.5),UDim2.fromScale(.5,.5)
 cover.BackgroundColor3,cover.BorderSizePixel = Color3.new(),0
 cover.ClipsDescendants,cover.Parent = true,gui
-local skipped,done,opened,window,readyAt = false,false,false,nil,nil
+local skipped,done,opened,window = false,false,false,nil
 cover.Activated:Connect(function() skipped=true end)
 
-local handoff={alpha=0}
+local handoff={alpha=0,preparing=true}
+local timing={assembly=0,transition=0}
+local preparingAt=os.clock()
 local repo="https://raw.githubusercontent.com/Yoki-sa/404/"
 local artRevision="bf38ba9fee08c575946f4410fd9936009c080604"
-local uiRevision="ab7de266f7459f9e9e882d154fffa5cccebb2f6e"
+local uiRevision="efe9454629eca2fcd333219d5f424b52a526b6e5"
 local function image(name)
 	local path="404/town-v2/"..name
 	if not isfile(path) then
@@ -35,10 +38,11 @@ local function image(name)
 	end
 	return getcustomasset(path)
 end
-local halo
+local halo,haloDone
 task.spawn(function()
 	local ok,url=pcall(image,"halo.png")
 	if ok then halo=url end
+	haloDone=true
 end)
 task.spawn(function()
 	local ok,url=pcall(image,"home.png")
@@ -59,7 +63,7 @@ local function openHome()
 end
 task.spawn(function()
 	opened,window = pcall(openHome)
-	readyAt,done = os.clock(),true
+	done = true
 end)
 
 
@@ -116,38 +120,49 @@ local function signal()
 		p.Size=UDim2.fromOffset(w,w)
 		p.BackgroundTransparency=1-math.clamp(alpha,0,1)
 	end
+	-- Keep all instance creation and texture binding outside the visible sequence.
+	for i,d in dots do
+		if i%8==1 then render:Wait() end
+		d[1]=dot()
+		glow(d[1],5.2,5.2)
+	end
+	for i=1,48 do
+		if i%12==1 then render:Wait() end
+		dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
+			rng:NextNumber(.2,1.05),rng:NextNumber(0,pi*2)}
+	end
+	while not done do render:Wait() end
+	if not opened then return end
+	local deadline=os.clock()+.35
+	while not haloDone and os.clock()<deadline do render:Wait() end
+	if halo then
+		for i,g in lights do
+			if i%12==0 then render:Wait() end
+			g.Image=halo
+		end
+	end
+	gui.Enabled=true
+	handoff.preparing=false
+	-- Submit the first Home draw under the opaque cover.
+	render:Wait()
+	render:Wait()
 	local start=os.clock()
-	local built,lit=0,0
+	timing.setup=math.round((start-preparingAt)*1000)
 	local previous=0
 	local clock=0
 	while not skipped do
 		local now=os.clock()
 		local elapsed=now-start
-		clock+=math.min(elapsed-previous,1/30)
+		local gap=elapsed-previous
+		local phase=clock<1.25 and "assembly" or "transition"
+		timing[phase]=math.max(timing[phase],math.round(gap*1000))
+		clock+=math.min(gap,1/30)
 		previous=elapsed
 		local t=clock
-		if done and not opened then break end
-		-- Stage the particles before their first visible beat.
-		if built<#dots and t>.005 then
-			local last=math.min(built+8,#dots)
-			for i=built+1,last do
-				local grain=dot()
-				dots[i][1]=grain
-				glow(grain,5.2,5.2)
-			end
-			built=last
-		end
-		if t>.005 and t<.8 and #dust<48 then
-			for i=#dust+1,math.min(#dust+8,48) do
-				dust[i]={dot(),rng:NextNumber(-18,18),rng:NextNumber(-10,10),
-					rng:NextNumber(.2,1.05),rng:NextNumber(0,pi*2)}
-			end
-		end
-		if done and not handoff.exit then handoff.exit=math.max(1.53,t+.28) end
-		local exit=t-(handoff.exit or math.huge)
+		local exit=t-1.53
 		local shrink=ease((exit+.28)/.72)
 		local fade=ease((exit-.28)/.69)
-		local wake=done and ease((now-readyAt)/.36) or 0
+		local wake=ease((t-.58)/.36)
 		local fog=wake*(.62+.38*shrink)
 		-- One continuous field: the initial pulse follows the settling dots,
 		-- the diagonal wipe releases the same tiles into the Home background.
@@ -157,11 +172,6 @@ local function signal()
 		handoff.lift=.05*shrink
 		handoff.resolve=ease((exit-.12)/.57)
 		handoff.alpha=ease((exit-.36)/.54)
-		if halo and lit<#lights then
-			local nextLight=math.min(lit+8,#lights)
-			for i=lit+1,nextLight do if lights[i].Parent then lights[i].Image=halo end end
-			lit=nextLight
-		end
 		local view=gui.AbsoluteSize
 		local fit=math.max(1,math.min(view.X,view.Y*16/9))
 		local w=math.round(view.X+(.8*fit-view.X)*shrink)
@@ -170,7 +180,6 @@ local function signal()
 		cover.BackgroundTransparency=fog+(1-fog)*fade
 		-- Match the centers of Home's three Geist figures, 0.57 em apart.
 		local em=fit*.8*192/1440
-		-- Keep the assembled mark alive even on a slow connection.
 		local idle=ease((t-.7)/.55)*(1-shrink)
 		local scale=fit/31*(1-shrink)*(1+.018*idle*sin(t*3.5))+em*.57/3.45*shrink
 		local rise=em*.30*shrink
@@ -192,11 +201,10 @@ local function signal()
 			local highlight=math.exp(-((u-.83)^2)*48)+.54*sin(pi*fall)+.8*wave
 			lights[index+1].ImageTransparency=1-math.min(1,(.46*pulse+.38*highlight)*strength)
 		end
-		if orbit and t>.82 then
-			for _,p in orbit do p:Destroy() end
-			orbit=nil
+		if t>.82 then
+			for _=1,math.min(4,#orbit) do table.remove(orbit):Destroy() end
 		end
-		for i,p in orbit or {} do
+		for i,p in orbit do
 			local u=math.clamp((t-.01*(i%4))/.72,0,1)
 			local a=i*pi/16-.74*ease(u)
 			local radius=4.8*(1-ease(u))
@@ -216,9 +224,10 @@ local function signal()
 	end
 end
 local ok,problem=pcall(signal)
-handoff.alpha,handoff.ink=1,0
+handoff.preparing,handoff.alpha,handoff.ink=false,1,0
 gui:Destroy()
 if not ok then warn("[404] Signal",problem) end
 while not done do render:Wait() end
 if not opened then error(window,0) end
+window.signalTimingMs=timing
 return window
