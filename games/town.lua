@@ -89,8 +89,8 @@ local function signal()
 	local offset=data.dots["c"..cell]
 	local rect=Vector2.new(offset[1],offset[2])
 	local size=Vector2.new(cell,cell)
-	local function layer(name,width,height,group)
-		local f=Instance.new(group and "CanvasGroup" or "Frame")
+	local function layer(name,width,height)
+		local f=Instance.new("Frame")
 		f.Name=name
 		f.BackgroundTransparency=1
 		f.AnchorPoint=Vector2.new(.5,.5)
@@ -113,12 +113,26 @@ local function signal()
 		p.Parent=parent
 		return p
 	end
-	local mark,zoom=layer("Signal404",2.2*em,1.32*em,true)
-	local bar,barZoom=layer("LoadingBar",cell*80,cell,true)
-	local columns,progress,lights,orbit,dust={},{},{},{},{}
-	local count=0
-	-- Resample the actual Home glyphs at the control grid's pitch. Move
-	-- columns as units so the number of dots doesn't dictate the frame cost.
+	-- All particles live on the full window plane. No clipped glyph groups or
+	-- static copy of the logo behind the travelling dots.
+	local plane,zoom=layer("Signal404",1440*base,810*base)
+	local bar,barZoom=layer("LoadingBar",cell*80,cell)
+	local grains,progress,lights,orbit,seed={},{},{},{},{}
+	local cx,cy=720*base-cell*.5,405*base-cell*.5
+	local function move(p,x,y)
+		p.Position=UDim2.fromOffset(cx+x,cy+y)
+	end
+	local function light(x,y)
+		local g=Instance.new("ImageLabel")
+		g.BackgroundTransparency=1
+		g.AnchorPoint=Vector2.new(.5,.5)
+		g.Size=UDim2.fromOffset(cell*19,cell*19)
+		g.ImageTransparency=1
+		g.Parent=plane
+		lights[#lights+1]={g,x,y}
+	end
+	-- One trajectory per occupied cell of the actual Geist outlines. A
+	-- tangential component keeps the out-and-back paths from retracing.
 	for digit,ch in {"4","0","4"} do
 		local g=data.big[ch]
 		local left=(digit-2)*.57-.285
@@ -126,28 +140,29 @@ local function signal()
 			local x=(col+.5)*cell
 			local gx=math.floor((x/em-left)*96)-g[1]
 			if gx<0 or gx>=g[3] then continue end
-			local strip
 			for row=-math.ceil(.4*em/cell),math.ceil(.4*em/cell) do
 				local gy=math.floor(((row+.5)*cell/em-.355)*96)-g[2]
 				if gy<0 or gy>=g[4] then continue end
 				local index=gy*g[3]+gx+1
 				local ink=tonumber(g[5]:sub(index,index),16)/15
 				if ink<.12 then continue end
-				if not strip then
-					strip=Instance.new("Frame")
-					strip.BackgroundTransparency=1
-					strip.Size=UDim2.fromOffset(cell,1)
-					strip.Position=UDim2.new(.5,col*cell,.5,0)
-					strip.Parent=mark
-					table.insert(columns,{strip,col*cell,x/em})
-				end
-				point(strip,0,row*cell,ink)
-				count+=1
+				local y=(row+.5)*cell
+				local p=point(plane,0,0,ink)
+				move(p,.75*x,.75*y-57.6*base)
+				local a=rng:NextNumber(0,2*pi)+#grains*2.39996
+				local r=math.sqrt(rng:NextNumber(.045,1))
+				local dx,dy=cos(a)*r*625*base,sin(a)*r*344*base
+				local delay=.074*(x/em+.86)+rng:NextNumber(0,.13)
+				local back=.46+rng:NextNumber(0,.22)
+				grains[#grains+1]={p,x,y,ink,dx,dy,delay,back,rng:NextNumber(.53,1.15),
+					1.75+1.49*(x+.29*y)/em}
+				if #grains%25==1 then light(x,y) end
 			end
 		end
 	end
-	timing.dotCount=count
+	timing.dotCount=#grains
 	for i=1,80 do progress[i]=point(bar,(i-1)*cell,0,.23) end
+	for i=1,80 do orbit[i]=point(plane,0,0,0) end
 	local previousSize
 	local function fit()
 		local viewport=workspace.CurrentCamera.ViewportSize
@@ -155,13 +170,41 @@ local function signal()
 		previousSize=viewport
 		k,W,H=UI.geometry(viewport,.8)
 		cover.Size=UDim2.fromOffset(W,H)
-		zoom.Scale,barZoom.Scale=.75*k/base,k/base
-		mark.Position=UDim2.new(.5,0,.5,-57.6*k)
-		bar.Position=UDim2.new(.5,0,.5,81*k)
+		zoom.Scale=k/base
+		if bar.Parent then
+			barZoom.Scale=k/base
+			bar.Position=UDim2.new(.5,0,.5,81*k)
+		end
 	end
-	local shown=0
+	-- The first samples of Home's map are visible while its tile renderer
+	-- warms up. Crossfade at the same coordinates once that renderer is live.
+	local mw,mh,map=data.map[1],data.map[2],data.map[3]
+	for i=1,850 do
+		local u,v=rng:NextNumber(0,1),rng:NextNumber(0,1)
+		local x=math.round((u-.5)*1440*base/cell)*cell
+		local y=math.round((v-.5)*810*base/cell)*cell
+		if math.abs(x)<235*base and math.abs(y)<135*base then continue end
+		local b=string.byte(map,1+math.floor(v*mh)*mw+math.floor(u*mw))
+		local density=(b>92 and b-36 or b-35)/90
+		if density<.08 then continue end
+		local p=point(plane,0,0,0)
+		move(p,x,y)
+		seed[#seed+1]={p,density,u*14+v*6+rng:NextNumber(0,2.1)}
+	end
+	local shown,blend,loadClock=0,0,0
 	local function loading(dt)
 		fit()
+		loadClock+=dt
+		if done and opened then
+			handoff.preparing=false
+			blend=math.min(1,blend+dt/.48)
+		end
+		local f=ease(blend)
+		cover.BackgroundTransparency=.68*f
+		for _,s in seed do
+			local wave=.5+.5*sin(loadClock*2.4+s[3])
+			s[1].ImageTransparency=1-(1-f)*(.16+.65*wave)*s[2]
+		end
 		shown+=math.max(0,handoff.progress-shown)*(1-math.exp(-dt*14))
 		if handoff.progress==1 and shown>.996 then shown=1 end
 		for i,p in progress do
@@ -174,30 +217,6 @@ local function signal()
 	render:Wait()
 	handoff.progress=.05
 	prepare()
-	-- Small pools of light under the strokes, with the gaps left dark.
-	for i=1,#columns,5 do
-		local strip=columns[i][1]
-		local points=strip:GetChildren()
-		for j=1,#points,6 do
-			local g=Instance.new("ImageLabel")
-			g.BackgroundTransparency=1
-			g.AnchorPoint=Vector2.new(.5,.5)
-			g.Size=UDim2.fromOffset(cell*18,cell*18)
-			g.Position=UDim2.fromOffset(cell*.5,points[j].Position.Y.Offset+cell*.5)
-			g.ImageTransparency=1
-			g.Parent=strip
-			table.insert(lights,{g,columns[i][3]})
-		end
-	end
-	local field,fieldZoom=layer("SignalDust",1440*base,810*base,false)
-	fieldZoom.Scale=k/base
-	for i=1,96 do
-		local x,y=rng:NextNumber(-690,690),rng:NextNumber(-380,380)
-		if math.abs(x)<235 and math.abs(y)<155 then continue end
-		local p=point(field,(720+x)*base,(405+y)*base,.32)
-		dust[#dust+1]={p,x,y,rng:NextNumber(0,pi*2)}
-	end
-	for i=1,80 do orbit[i]=point(field,0,0,0) end
 	while not done do render:Wait() end
 	if not opened then return end
 	local deadline=os.clock()+4
@@ -223,7 +242,7 @@ local function signal()
 	render:Wait()
 	render:Wait()
 	handoff.progress=1
-	while shown<1 do render:Wait() end
+	while shown<1 or blend<1 do render:Wait() end
 	progressConnection:Disconnect()
 	progressConnection=nil
 	local start=os.clock()
@@ -232,53 +251,74 @@ local function signal()
 	while not skipped do
 		local elapsed=os.clock()-start
 		local gap=elapsed-previous
-		local phase=clock<1.25 and "assembly" or "transition"
+		local phase=clock<1.68 and "assembly" or "transition"
 		timing[phase]=math.max(timing[phase],math.round(gap*1000))
-		clock+=math.min(gap,1/30)
+		clock+=math.min(gap,.05)
 		previous=elapsed
 		local t=clock
-		local exit=t-1.53
-		local launch=ease(t/.84)
-		local shrink=ease((exit+.28)/.72)
-		local fade=ease((exit-.28)/.69)
-		local wake=ease(t/.68)
-		handoff.ink=wake*(1-ease((exit-.32)/.53))
-		handoff.wave=.176+.104*wake+.355*ease((exit+.24)/.98)
+		local exit=t-1.95
+		local shrink=ease((exit+.18)/.76)
+		local fade=ease((exit-.48)/.66)
+		local wake=ease(t/.47)
+		handoff.ink=wake*(1-ease((exit-.32)/.62))
+		handoff.wave=.18+.17*ease(t/.86)+.29*ease((exit+.24)/.98)
 		handoff.band=-.58+1.16*ease((exit+.28)/1.2)
 		handoff.lift=.04*shrink
-		handoff.resolve=ease((exit-.12)/.57)
-		handoff.alpha=ease((exit-.36)/.54)
+		handoff.resolve=ease((exit-.38)/.62)
+		handoff.alpha=ease((exit-.56)/.56)
 		fit()
-		fieldZoom.Scale=k/base
-		cover.BackgroundTransparency=wake*(.62+.38*shrink)
-		bar.GroupTransparency=ease(t/.38)
-		local swell=launch*(1-shrink)
-		-- The assembly peaks at native grid pitch, then lands at Home's 192 px em.
-		zoom.Scale=k/base*(.75+.25*launch-shrink/3)
-		mark.Position=UDim2.new(.5,0,.5,-57.6*k*(1-swell))
-		mark.GroupTransparency=ease((exit-.18)/.52)
-		for _,c in columns do
-			local u=ease((t-.18*(c[3]+.9))/.71)
-			local flow=sin(pi*u)
-			local release=ease((exit-.14-.15*c[3])/.44)
-			c[1].Position=UDim2.new(.5,c[2]+base*(flow*16*sin(6*c[3])+release*12),.5,
-				base*(flow*29*cos(5*c[3])+release*6*sin(17*c[3])))
+		cover.BackgroundTransparency=.68+.32*shrink
+		if bar.Parent then
+			for i,p in progress do
+				local u=ease((t-.115*(i-1)/79)/.22)
+				p.ImageTransparency=u
+				p.Position=UDim2.fromOffset((i-1)*cell,-cell*2*u)
+			end
+			if t>=.34 then bar:Destroy() end
 		end
+		-- Shared angular motion, independent launch, radius, bend and arrival.
+		-- Smoothstep on both sides means zero velocity at launch and landing.
+		local scatter=t<1.71
+		local scale=1-shrink/3
+		local rise=57.6*base*shrink
+		local front=handoff.resolve*3.5
+		for _,d in grains do
+			local p,x,y=d[1],d[2],d[3]
+			if scatter then
+				local s=t-d[7]
+				if s<=0 or s>.56+d[8]+.05 then continue end
+				local out=ease(s/.56)
+				local back=ease((s-.56)/d[8])
+				local spread=out*(1-back)
+				local bend=spread*(1-2*ease(s/1.13))*d[9]
+				local weight=(.75+.25*back)*(1-spread)
+				local px=x*weight+d[5]*spread-d[6]*bend
+				local py=y*weight+d[6]*spread+.36*d[5]*bend-57.6*base*(1-out)
+				move(p,px,py)
+			elseif shrink>0 then
+				if exit<.64 then move(p,x*scale,y*scale-rise) end
+				-- Follow the same left-to-right feather as the Home glyphs.
+				if front>d[10]-.46 and not d[11] then
+					local wipe=ease((front-d[10]+.46)/.92)
+					p.ImageTransparency=1-d[4]*(1-wipe)
+					d[11]=wipe>=1
+				end
+			end
+		end
+		local glow=ease((t-.91)/.66)*(1-ease((exit-.21)/.69))
 		for _,v in lights do
-			local glint=(.5+.5*cos(t*5-3*v[2]))^4
-			v[1].ImageTransparency=1-wake*(.22+.27*glint)
+			local glint=(.5+.5*cos(t*5-3*v[2]/em))^4
+			v[1].Position=UDim2.fromOffset(720*base+v[2]*scale,405*base+v[3]*scale-rise)
+			v[1].ImageTransparency=1-glow*(.21+.22*glint)
 		end
-		local spin=ease(t/1.04)
+		local spin=ease(t/1.44)
 		for i,p in orbit do
 			local a=i*pi/40-spin*1.4
-			local r=base*(330-185*spin)
-			p.Position=UDim2.fromOffset(720*base+cos(a)*r,405*base+sin(a)*r*.38)
-			p.ImageTransparency=1-.66*sin(pi*spin)^2
+			local r=base*(345-175*spin)
+			move(p,cos(a)*r,sin(a)*r*.38)
+			p.ImageTransparency=1-.55*sin(pi*spin)^2
 		end
-		for _,d in dust do
-			d[1].Position=UDim2.fromOffset((720+d[2]+sin(d[4]+t)*9*launch)*base,(405+d[3]-t*10)*base)
-			d[1].ImageTransparency=1-(.32-.25*sin(d[4]+t*2)*launch)*(1-fade)
-		end
+		if front>=3.5 then plane.Visible=false end
 		if fade>=1 then break end
 		render:Wait()
 	end
