@@ -455,12 +455,12 @@ return function(id,A,gui)
 		toggle("Show other tags",333,3)
 		toggle("Share with this script",369,1)
 		local info=D.text(r,"Connecting",x,y+411*k,D.DIM,{w=w,free=true})
-		local saved=D.text(r,"Stored on this device",cx,y+482*k,D.DIM,{w=cw,free=true})
 		label("Sharing sends a temporary ID and style.",x,y+452*k,D.HINT)
 		label("The relay sees your IP. Tags are unverified.",x,y+478*k,D.HINT)
 
 		local cx,cw=497*k,312*k
 		section("02   /   COLOR",cx,cw)
+		local saved=D.text(r,"Stored on this device",cx,y+482*k,D.DIM,{w=cw,free=true})
 		local active=15
 		local chips,names={},{}
 		local h,s,v
