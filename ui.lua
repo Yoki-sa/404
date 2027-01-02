@@ -51,7 +51,7 @@ local function linear(x) return x end
 -- pictures and fonts come from the repo once and stay in the executor's workspace
 
 local loaded, signalAssets
-local function fetch(names, staged)
+local function fetch(names, staged, source)
 	assert(writefile and getcustomasset and isfile, "[404] this executor has no writefile / getcustomasset / isfile")
 	local acc = ""
 	for part in string.gmatch(DIR, "[^/]+") do
@@ -63,7 +63,7 @@ local function fetch(names, staged)
 		if not isfile(DIR .. "/" .. n) then
 			left += 1
 			task.spawn(function()
-				local ok, body = pcall(game.HttpGet, game, REPO .. "assets/" .. n)
+				local ok, body = pcall(game.HttpGet, game, (source or REPO) .. "assets/" .. n)
 				local head = ok and string.sub(body, 1, 4)
 				if ok and (string.find(n, "png") and head == "\137PNG" or string.find(n, "ttf") and head == "\0\1\0\0" or string.find(n, "json") and string.sub(head, 1, 1) == "{") then
 					writefile(DIR .. "/" .. n, body)
@@ -157,6 +157,40 @@ end
 
 local UI = {}
 
+-- Keep one texture alive from the first loading frame through Home. Its
+-- transparent top lets the moving fog show through between the fine lines.
+function UI.vignette(parent)
+	local edge = Instance.new("ImageLabel")
+	edge.Name = "LowerVignette"
+	edge.BackgroundTransparency = 1
+	edge.ImageTransparency = 1
+	edge.AnchorPoint = Vector2.new(0,1)
+	edge.Position = UDim2.fromScale(0,1)
+	edge.Size = UDim2.fromScale(1,.245)
+	edge.ZIndex = 3
+	edge.Parent = parent
+	task.spawn(function()
+		local name = "vignette-v1.png"
+		local ok, image = pcall(function()
+			fetch({name}, nil, "https://raw.githubusercontent.com/Yoki-sa/404/05db00c8fed0e411bc500f75d089a87b5c46245c/")
+			return getcustomasset(DIR .. "/" .. name)
+		end)
+		if ok and edge.Parent then
+			edge.Image = image
+			game:GetService("TweenService"):Create(edge, TweenInfo.new(.38, Enum.EasingStyle.Sine), {ImageTransparency=0}):Play()
+		end
+	end)
+	return edge
+end
+
+-- The same values drive the real title and the outgoing dot opacity.
+function UI.resolveTitle(t, values)
+	for i=1,3 do
+		local delay=(i-1)*.085
+		values[i]=smooth(delay, .83+delay, t)
+	end
+end
+
 function UI.signalAssets()
 	if not signalAssets then
 		fetch({"data.json", "dots.png"})
@@ -216,9 +250,11 @@ function UI.new(def)
 	local shield = hit(box, 1)                                    -- keeps clicks out of the game, and frees a locked mouse
 	shield.Size, shield.Modal = UDim2.fromScale(1, 1), true
 	local fogL, gateL, panelL, topL, dotL, overL = layer(2), layer(4), layer(5), layer(6), layer(7), layer(8)
+	local edgeArt = def.signalIntro and def.signalIntro.edgeArt or UI.vignette(fogL)
+	function win:setVignette(visible) edgeArt.Visible = visible end
 	local homeArt = (def.homeArt or def.signalIntro) and new("ImageLabel", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
-		Image = def.homeArt or "", ZIndex = 3,
+		Image = def.homeArt or "", ZIndex = 4,
 	}, fogL)
 	local grab = hit(box, 3)
 	hits = {}
@@ -1500,21 +1536,19 @@ function UI.new(def)
 	if def.signalIntro and viewport() ~= beforeFit then pos = nil; fit() end
 	if def.startHome then gate.enter(true) end
 	local handoff = def.signalIntro
-	local wipe, matte = {}, nil
+	local matte
 	if handoff then
 		handoff.order = BAYER
 		-- Keep the game outside the window dark while the fog comes through.
 		matte = new("Frame", { Size = UDim2.fromScale(1,1), BackgroundColor3 = grey(0), ZIndex = 0, Visible = not handoff.windowed }, gui)
-		-- Feather the edge of the same diagonal sweep across the real Home type.
-		local ramp = NumberSequence.new({
-			NumberSequenceKeypoint.new(0,0), NumberSequenceKeypoint.new(.28,0),
-			NumberSequenceKeypoint.new(.72,1), NumberSequenceKeypoint.new(1,1),
-		})
-		for i, glyph in title.big do
-			local g = Instance.new("UIGradient")
-			g.Rotation, g.Transparency, g.Parent = 16, ramp, glyph
-			wipe[i] = g
-			glyph.ImageTransparency = 1
+		for _, glyph in title.big do glyph.ImageTransparency = 1 end
+		handoff.dock = function()
+			if win.alive and edgeArt.Parent ~= fogL then edgeArt.Parent = fogL end
+		end
+		handoff.paint = function(values)
+			for i, glyph in title.big do
+				glyph.ImageTransparency = 1-values[i]
+			end
 		end
 	end
 	local function editTags()
@@ -1555,12 +1589,8 @@ function UI.new(def)
 			if handoff.preparing then return end
 			if not gui.Enabled then gui.Enabled = true end
 			local alpha = handoff.alpha
-			local resolve = alpha >= 1 and 1 or handoff.resolve or alpha
-			for i, glyph in title.big do
-				local front = clamp(resolve*3.5 - (i-1)*.85, 0, 1.8)
-				glyph.ImageTransparency = 1-smooth(0,.64,front)
-				wipe[i].Offset = Vector2.new(front-.9,0)
-				if alpha >= 1 then wipe[i]:Destroy() end
+			if alpha >= 1 or not handoff.paintDriven then
+				for _, glyph in title.big do glyph.ImageTransparency = 1-alpha end
 			end
 			for i, tab in tabs.list do
 				tab.label.TextTransparency = 1-smooth(.38*(i-1)/#tabs.list,1,alpha)
