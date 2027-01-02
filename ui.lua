@@ -51,7 +51,7 @@ local function linear(x) return x end
 -- pictures and fonts come from the repo once and stay in the executor's workspace
 
 local loaded, signalAssets
-local function fetch(names, staged, source)
+local function fetch(names, staged)
 	assert(writefile and getcustomasset and isfile, "[404] this executor has no writefile / getcustomasset / isfile")
 	local acc = ""
 	for part in string.gmatch(DIR, "[^/]+") do
@@ -63,7 +63,7 @@ local function fetch(names, staged, source)
 		if not isfile(DIR .. "/" .. n) then
 			left += 1
 			task.spawn(function()
-				local ok, body = pcall(game.HttpGet, game, (source or REPO) .. "assets/" .. n)
+				local ok, body = pcall(game.HttpGet, game, REPO .. "assets/" .. n)
 				local head = ok and string.sub(body, 1, 4)
 				if ok and (string.find(n, "png") and head == "\137PNG" or string.find(n, "ttf") and head == "\0\1\0\0" or string.find(n, "json") and string.sub(head, 1, 1) == "{") then
 					writefile(DIR .. "/" .. n, body)
@@ -84,6 +84,12 @@ local function fetch(names, staged, source)
 	if staged then staged.progress = .30 end
 end
 
+local function font(name, file)
+	local path = DIR .. "/" .. file .. ".json"
+	writefile(path, HttpService:JSONEncode({ name = name, faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(DIR .. "/" .. file .. ".ttf") } } }))
+	return Font.new(getcustomasset(path), Enum.FontWeight.Regular)
+end
+
 local function files(staged)
 	if loaded then return loaded end
 	local names = { "data.json", "sans.ttf", "num.ttf", "fog.png", "dots.png", "title.png", "cursor.png" }
@@ -96,12 +102,6 @@ local function files(staged)
 			staged.progress = math.min(.43, staged.progress + .013)
 			RunService.Heartbeat:Wait()
 		end
-	end
-	local function font(name, file)
-		pause()
-		local path = DIR .. "/" .. file .. ".json"
-		writefile(path, HttpService:JSONEncode({ name = name, faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(DIR .. "/" .. file .. ".ttf") } } }))
-		return Font.new(getcustomasset(path), Enum.FontWeight.Regular)
 	end
 	pause()
 	local d = signalAssets and signalAssets.data or HttpService:JSONDecode(readfile(DIR .. "/data.json"))
@@ -148,7 +148,10 @@ local function files(staged)
 		if not out.img[key] then out.img[key] = getcustomasset(DIR .. "/" .. key .. ".png") end
 		return out.img[key]
 	end
-	out.sans, out.num = font("Four Sans", "sans"), font("Four Num", "num")
+	pause()
+	out.sans = signalAssets and signalAssets.sans or font("Four Sans","sans")
+	pause()
+	out.num = font("Four Num","num")
 	loaded = out
 	return out
 end
@@ -157,29 +160,58 @@ end
 
 local UI = {}
 
--- Keep one texture alive from the first loading frame through Home. Its
--- transparent top lets the moving fog show through between the fine lines.
-function UI.vignette(parent)
-	local edge = Instance.new("ImageLabel")
+-- A sparse moving edge on the same atlas as the controls. The owner passes
+-- the same layer from Signal to Home, including its clock and pointer lag.
+function UI.vignette(parent, atlas, rect)
+	local edge = Instance.new("Frame")
 	edge.Name = "LowerVignette"
 	edge.BackgroundTransparency = 1
-	edge.ImageTransparency = 1
 	edge.AnchorPoint = Vector2.new(0,1)
 	edge.Position = UDim2.fromScale(0,1)
-	edge.Size = UDim2.fromScale(1,.245)
+	edge.Size = UDim2.fromScale(1,.205)
+	edge.ClipsDescendants = true
 	edge.ZIndex = 3
 	edge.Parent = parent
-	task.spawn(function()
-		local name = "vignette-v1.png"
-		local ok, image = pcall(function()
-			fetch({name}, nil, "https://raw.githubusercontent.com/Yoki-sa/404/05db00c8fed0e411bc500f75d089a87b5c46245c/")
-			return getcustomasset(DIR .. "/" .. name)
-		end)
-		if ok and edge.Parent then
-			edge.Image = image
-			game:GetService("TweenService"):Create(edge, TweenInfo.new(.38, Enum.EasingStyle.Sine), {ImageTransparency=0}):Play()
+	local dots, rng = {}, Random.new(404)
+	for i=1,320 do
+		local u, v = rng:NextNumber(), 1-rng:NextNumber()^2
+		local p = Instance.new("ImageLabel")
+		p.Image, p.ImageRectOffset, p.ImageRectSize = atlas, rect, Vector2.new(4,4)
+		p.ResampleMode = Enum.ResamplerMode.Pixelated
+		p.BackgroundTransparency, p.ImageTransparency = 1, 1
+		p.AnchorPoint, p.Size, p.ZIndex = Vector2.new(.5,.5), UDim2.fromOffset(4,4), 3
+		p.Parent = edge
+		dots[i]={p,u,v,rng:NextNumber(0,6.28),(.08+.24*v)*smooth(0,.79,v)}
+	end
+	local time,acc,px,py,power = 0,0,0,0,0
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		acc += dt
+		if acc<1/30 then return end
+		local step = min(.1,acc)
+		acc = 0
+		if not edge.Visible or not edge.Parent or not edge.Parent.Visible then return end
+		local box=edge.Parent.Parent
+		if box and box:IsA("Frame") and not box.Visible then return end
+		local pos, sz = edge.AbsolutePosition, edge.AbsoluteSize
+		if sz.X<2 or sz.Y<2 then return end
+		time += step
+		local m = UIS:GetMouseLocation()
+		local x,y = m.X-pos.X,m.Y-pos.Y
+		local near = x>=0 and x<sz.X and y>-sz.Y*.4 and y<sz.Y
+		local a = 1-exp(-step*9)
+		if power<.01 then px,py=x,y end
+		px,py,power = px+(x-px)*a,py+(y-py)*a,power+((near and 1 or 0)-power)*a
+		local k = clamp(sz.X/1440,.55,1.65)
+		for _,d in dots do
+			local phase = d[4]+time*.47
+			local dx,dy = d[2]*sz.X-px,d[3]*sz.Y-py
+			local push = power*max(0,1-(dx*dx+dy*dy)/(118*k)^2)^2
+			local wave = math.sin(time*.66+d[2]*17+d[3]*3)
+			d[1].Position = UDim2.new(d[2],k*5*math.sin(phase)+dx*.16*push,d[3],k*(3*wave+2*math.cos(phase))+dy*.16*push)
+			d[1].ImageTransparency = 1-d[5]*(.8+.2*wave)*(1-.48*push)
 		end
 	end)
+	edge.Destroying:Connect(function() conn:Disconnect() end)
 	return edge
 end
 
@@ -193,8 +225,8 @@ end
 
 function UI.signalAssets()
 	if not signalAssets then
-		fetch({"data.json", "dots.png"})
-		signalAssets = { data = HttpService:JSONDecode(readfile(DIR .. "/data.json")), image = getcustomasset(DIR .. "/dots.png") }
+		fetch({"data.json", "dots.png", "sans.ttf"})
+		signalAssets = { data = HttpService:JSONDecode(readfile(DIR .. "/data.json")), image = getcustomasset(DIR .. "/dots.png"), sans=font("Four Sans","sans") }
 	end
 	return signalAssets
 end
@@ -250,7 +282,7 @@ function UI.new(def)
 	local shield = hit(box, 1)                                    -- keeps clicks out of the game, and frees a locked mouse
 	shield.Size, shield.Modal = UDim2.fromScale(1, 1), true
 	local fogL, gateL, panelL, topL, dotL, overL = layer(2), layer(4), layer(5), layer(6), layer(7), layer(8)
-	local edgeArt = def.signalIntro and def.signalIntro.edgeArt or UI.vignette(fogL)
+	local edgeArt = def.signalIntro and def.signalIntro.edgeArt or UI.vignette(fogL,A.img.dots,A.dots.c4)
 	function win:setVignette(visible) edgeArt.Visible = visible end
 	local homeArt = (def.homeArt or def.signalIntro) and new("ImageLabel", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
@@ -512,6 +544,7 @@ function UI.new(def)
 			local band = signal and signal.band or 0
 			local lift = signal and signal.lift or 0
 			local ax, ay, az = ptr[1], ptr[2], ptr[3] * 0.42
+			local vignette = edgeArt.Visible
 			local rips = {}
 			for _, r in fog.rips do if r[3] < 1.6 then rips[#rips + 1] = r end end
 			for i = 1, n do
@@ -530,6 +563,11 @@ function UI.new(def)
 					local grain = .44+.56*clamp(d+WD[i]+.3,0,1)
 					local field = (.74*d + grain*(.77*rim*rim+.32*echo*echo+.48*sweep*sweep))*clear
 					d += (field-d)*ink
+				end
+				if vignette and Y[i] > .77*H then
+					local fall = smooth(.77,1,Y[i]/H)
+					local drift = .5+.5*math.sin(QX[i]*22+fog.T*.42+WD[i]*5)
+					d += fall*(.095+.12*drift-.62*d)
 				end
 				if az > 0.002 then
 					local a, b = (X[i] - ax) / W, (Y[i] - ay) / W
