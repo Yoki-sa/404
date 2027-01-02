@@ -20,12 +20,12 @@ cover.ClipsDescendants,cover.Parent = true,gui
 local skipped,done,opened,window = false,false,false,nil
 cover.Activated:Connect(function() skipped=true end)
 
-local handoff={alpha=0,preparing=true,windowed=true,progress=0}
+local handoff={alpha=0,preparing=true,windowed=true,progress=0,paintDriven=true}
 local timing={assembly=0,transition=0}
 local preparingAt=os.clock()
 local repo="https://raw.githubusercontent.com/Yoki-sa/404/"
 local artRevision="bf38ba9fee08c575946f4410fd9936009c080604"
-local uiRevision="c47b0761fc3d038412466207db2ce0396e4c6850"
+local uiRevision="e7b59c240b7e8a53c9810f6874f01eb79100d617"
 local function image(name)
 	local path="404/town-v2/"..name
 	if not isfile(path) then
@@ -46,7 +46,7 @@ local function openHome()
 		tagRevision = "ab7de266f7459f9e9e882d154fffa5cccebb2f6e",
 		tagId = "town", startHome = true, homeArt = handoff.art, signalIntro = handoff,
 		tabs = {
-			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",false}}, sliders = {{"Brightness",0,100,70,"%"}} },
+			{ name = "Display", toggles = {{"Film grain",true},{"Vignette",true,function(on) window:setVignette(on) end}}, sliders = {{"Brightness",0,100,70,"%"}} },
 			{ name = "Sound", toggles = {{"Mute",false}}, sliders = {{"Volume",0,100,60,"%"}} },
 			{ name = "Controls", toggles = {{"Invert Y",false}}, sliders = {{"Sensitivity",1,100,40,"%"}} },
 		},
@@ -79,6 +79,7 @@ local function signal()
 	local rng=Random.new(404)
 	local pi,cos,sin=math.pi,math.cos,math.sin
 	local assets=UI.signalAssets()
+	handoff.edgeArt=UI.vignette(cover)
 	local data=assets.data
 	local k,W,H,C=UI.geometry(workspace.CurrentCamera.ViewportSize,.8)
 	-- Keep the same grid as Home. On a very small viewport, sample at
@@ -127,9 +128,10 @@ local function signal()
 		g.BackgroundTransparency=1
 		g.AnchorPoint=Vector2.new(.5,.5)
 		g.Size=UDim2.fromOffset(cell*19,cell*19)
+		g.Position=UDim2.fromOffset(720*base+x,405*base+y)
 		g.ImageTransparency=1
 		g.Parent=plane
-		lights[#lights+1]={g,x,y}
+		lights[#lights+1]={g,x}
 	end
 	-- One trajectory per occupied cell of the actual Geist outlines. A
 	-- tangential component keeps the out-and-back paths from retracing.
@@ -141,7 +143,7 @@ local function signal()
 			local gx=math.floor((x/em-left)*96)-g[1]
 			if gx<0 or gx>=g[3] then continue end
 			for row=-math.ceil(.4*em/cell),math.ceil(.4*em/cell) do
-				local gy=math.floor(((row+.5)*cell/em-.355)*96)-g[2]
+				local gy=math.floor(((row+.5)*cell/em-(data.asc-.5))*96)-g[2]
 				if gy<0 or gy>=g[4] then continue end
 				local index=gy*g[3]+gx+1
 				local ink=tonumber(g[5]:sub(index,index),16)/15
@@ -154,8 +156,7 @@ local function signal()
 				local dx,dy=cos(a)*r*625*base,sin(a)*r*344*base
 				local delay=.074*(x/em+.86)+rng:NextNumber(0,.13)
 				local back=.46+rng:NextNumber(0,.22)
-				grains[#grains+1]={p,x,y,ink,dx,dy,delay,back,rng:NextNumber(.53,1.15),
-					1.75+1.49*(x+.29*y)/em}
+				grains[#grains+1]={p,x,y,ink,dx,dy,delay,back,rng:NextNumber(.53,1.15),digit}
 				if #grains%25==1 then light(x,y) end
 			end
 		end
@@ -229,6 +230,7 @@ local function signal()
 	task.spawn(function()
 		pcall(function()
 			local textures=handoff.textures
+			if handoff.edgeArt.Image~="" then table.insert(textures,handoff.edgeArt.Image) end
 			if halo then table.insert(textures,halo) end
 			if handoff.art then table.insert(textures,handoff.art) end
 			game:GetService("ContentProvider"):PreloadAsync(textures)
@@ -248,6 +250,7 @@ local function signal()
 	local start=os.clock()
 	timing.setup=math.round((start-preparingAt)*1000)
 	local previous,clock=0,0
+	local values={0,0,0}
 	while not skipped do
 		local elapsed=os.clock()-start
 		local gap=elapsed-previous
@@ -257,17 +260,21 @@ local function signal()
 		previous=elapsed
 		local t=clock
 		local exit=t-1.95
-		local shrink=ease((exit+.18)/.76)
-		local fade=ease((exit-.48)/.66)
+		local shrink=ease((exit+.18)/.82)
+		local resolve=math.clamp((exit-.64)/.68,0,1)
+		local fade=ease((exit-.86)/.65)
 		local wake=ease(t/.47)
 		handoff.ink=wake*(1-ease((exit-.32)/.62))
 		handoff.wave=.18+.17*ease(t/.86)+.29*ease((exit+.24)/.98)
 		handoff.band=-.58+1.16*ease((exit+.28)/1.2)
 		handoff.lift=.04*shrink
-		handoff.resolve=ease((exit-.38)/.62)
-		handoff.alpha=ease((exit-.56)/.56)
+		handoff.alpha=fade
 		fit()
 		cover.BackgroundTransparency=.68+.32*shrink
+		if shrink>=1 and handoff.dock then
+			handoff.dock()
+			handoff.dock=nil
+		end
 		if bar.Parent then
 			for i,p in progress do
 				local u=ease((t-.115*(i-1)/79)/.22)
@@ -279,9 +286,12 @@ local function signal()
 		-- Shared angular motion, independent launch, radius, bend and arrival.
 		-- Smoothstep on both sides means zero velocity at launch and landing.
 		local scatter=t<1.71
-		local scale=1-shrink/3
-		local rise=57.6*base*shrink
-		local front=handoff.resolve*3.5
+		-- After landing, transform the entire grid about one origin. Rounding
+		-- 1,500 separate offsets while shrinking made the strokes shimmer.
+		zoom.Scale=k/base*(1-shrink/3)
+		plane.Position=UDim2.new(.5,0,.5,-57.6*k*shrink)
+		UI.resolveTitle(resolve,values)
+		handoff.paint(values)
 		for _,d in grains do
 			local p,x,y=d[1],d[2],d[3]
 			if scatter then
@@ -295,20 +305,17 @@ local function signal()
 				local px=x*weight+d[5]*spread-d[6]*bend
 				local py=y*weight+d[6]*spread+.36*d[5]*bend-57.6*base*(1-out)
 				move(p,px,py)
-			elseif shrink>0 then
-				if exit<.64 then move(p,x*scale,y*scale-rise) end
-				-- Follow the same left-to-right feather as the Home glyphs.
-				if front>d[10]-.46 and not d[11] then
-					local wipe=ease((front-d[10]+.46)/.92)
-					p.ImageTransparency=1-d[4]*(1-wipe)
-					d[11]=wipe>=1
-				end
+			elseif resolve>0 and not d[11] then
+				-- Home fills the spaces first. The existing dot centers then
+				-- soften into the type without a brightness dip or a hard cut.
+				local fill=values[d[10]]
+				p.ImageTransparency=1-d[4]*(1-fill*fill)
+				d[11]=fill>=1
 			end
 		end
-		local glow=ease((t-.91)/.66)*(1-ease((exit-.21)/.69))
+		local glow=ease((t-.91)/.66)*(1-ease((exit-.25)/.94))
 		for _,v in lights do
 			local glint=(.5+.5*cos(t*5-3*v[2]/em))^4
-			v[1].Position=UDim2.fromOffset(720*base+v[2]*scale,405*base+v[3]*scale-rise)
 			v[1].ImageTransparency=1-glow*(.21+.22*glint)
 		end
 		local spin=ease(t/1.44)
@@ -318,7 +325,7 @@ local function signal()
 			move(p,cos(a)*r,sin(a)*r*.38)
 			p.ImageTransparency=1-.55*sin(pi*spin)^2
 		end
-		if front>=3.5 then plane.Visible=false end
+		if resolve>=1 then plane.Visible=false end
 		if fade>=1 then break end
 		render:Wait()
 	end
@@ -327,6 +334,7 @@ local ok,problem=pcall(signal)
 if progressConnection then progressConnection:Disconnect() end
 if not ok and handoff.progress==0 then done=true; window=problem end
 handoff.preparing,handoff.alpha,handoff.ink=false,1,0
+if handoff.dock then handoff.dock() end
 gui:Destroy()
 if not ok then warn("[404] Signal",problem) end
 while not done do render:Wait() end
